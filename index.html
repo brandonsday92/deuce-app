@@ -228,6 +228,60 @@
     .returning-grid button {overflow-wrap:anywhere;}
     .compact-summary .recap-tools {margin-top:8px;}
     @media(max-height:740px){.home-screen .home-facts{display:none;}.home-screen .home-hero{padding-block:14px;}.home-screen .wordmark strong{font-size:56px;}}
+
+    /* V25: rules and settings, isolated from V23's compact gameplay layout. */
+    .home-record-links {gap:6px;margin-top:8px;}
+    .home-screen .home-hero {padding-block:16px;}
+    .home-screen .home-facts {display:none;}
+    .home-screen .wordmark strong {font-size:clamp(50px,16vw,68px);}
+    .game-nav button {flex:1;min-width:0;padding-inline:4px;}
+    .guide-dialog {display:none;position:fixed;inset:0;margin:auto;width:min(100%,480px);max-width:none;height:100%;height:100dvh;max-height:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);border:0;background:#0D0D0D;color:#F4F2EC;overflow:hidden;}
+    .guide-dialog[open] {display:flex;flex-direction:column;}
+    .guide-dialog::backdrop {background:#050505d9;}
+    .guide-shell {display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;color:#F4F2EC;}
+    .guide-header {display:flex;flex-shrink:0;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;background:#17181A;border-bottom:1px solid #9F8455;}
+    .guide-header h1,.guide-shell h2 {font:30px/1.1 'Bebas Neue','Arial Narrow',sans-serif;color:#D9BA85;}
+    .guide-header small,.guide-shell small {color:#A7A9AC;font-size:11px;}
+    .guide-action {width:100%;min-height:44px;margin:4px 0;padding:8px 10px;background:#111214;border:1px solid #51473A;color:#D9BA85;font:500 13px 'Inter',system-ui,sans-serif;cursor:pointer;overflow-wrap:anywhere;}
+    .guide-header .guide-action {width:auto;flex:none;}
+    .guide-action.primary,.guide-action.selected {background:#282218;border-color:#C9A24E;}
+    .guide-action:disabled {opacity:.4;cursor:default;}
+    .guide-tabs {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex-shrink:0;border-bottom:1px solid #39342C;}
+    .guide-tabs button {min-height:44px;padding:4px;background:#111214;color:#A7A9AC;border:0;border-bottom:2px solid transparent;font:500 12px 'Inter',system-ui,sans-serif;}
+    .guide-tabs button[aria-pressed=true] {color:#D9BA85;border-bottom-color:#C9A24E;}
+    .guide-body {flex:1;padding:12px 14px;}
+    .guide-body p,.guide-content p {font-size:14px;line-height:1.55;color:#D3D0C8;margin:8px 0;}
+    .guide-body h3 {font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:#D9BA85;margin:16px 0 8px;}
+    .guide-block,.guide-highlight,.guide-calculator,.guide-lesson {border:1px solid #39342C;background:#111214;margin:8px 0;padding:0 12px 8px;}
+    .guide-block summary {min-height:44px;padding:12px 0;color:#D9BA85;font-size:15px;line-height:1.4;cursor:pointer;}
+    .guide-block:not([open]) {padding-bottom:0;}
+    .guide-highlight,.guide-calculator,.guide-lesson {padding:12px;}
+    .guide-highlight {border-left:2px solid #9F8455;}
+    .guide-note {color:#A7A9AC!important;font-style:italic;}
+    .guide-search {display:grid;gap:6px;color:#A7A9AC;font-size:12px;}
+    .guide-search input,.guide-field select {min-height:44px;width:100%;min-width:0;padding:8px;background:#17181A;color:#F4F2EC;border:1px solid #51473A;font:16px 'Inter',system-ui,sans-serif;}
+    .guide-field {display:grid;gap:4px;margin:8px 0;color:#D3D0C8;font-size:12px;}
+    .guide-two {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+    .guide-score {display:grid;gap:5px;text-align:center;border:1px solid #9F8455;background:#181610;padding:14px 8px;margin:10px 0;}
+    .guide-score strong {font-size:38px;line-height:1.2;}
+    .guide-score span {font-size:13px;color:#D3D0C8;}
+    .guide-progress {display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:0 0 12px;}
+    .guide-progress i {height:3px;background:#39342C;}
+    .guide-progress .done {background:#C9A24E;}
+    .guide-lesson h2 {margin:8px 0;}
+    .guide-seats {display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}
+    .guide-seats span {width:35px;min-height:42px;display:grid;place-items:center;border:1px solid;color:#A7A9AC;font-size:10px;}
+    .guide-seats b {font-size:15px;color:#F4F2EC;}
+    .guide-sigil {display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #39342C;background:#111214;margin:8px 0;}
+    .guide-sigil img {flex-shrink:0;}
+    .guide-toggle {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:10px 0;border-bottom:1px solid #39342C;}
+    .guide-toggle input {width:24px;height:24px;flex-shrink:0;accent-color:#C9A24E;}
+    .guide-toggle p {font-size:12px;margin:4px 0;}
+    .large-reference .guide-body p,.large-reference .guide-content p,.large-reference .guide-block summary {font-size:18px;}
+    .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {animation-duration:.01ms!important;transition-duration:.01ms!important;}
+    .reduce-motion .app-fade {opacity:1!important;transform:none!important;}
+    @media(prefers-reduced-motion:reduce){.app-fade{opacity:1!important;transform:none!important;}}
+    @media(max-height:700px){.home-screen .home-hero{padding-block:12px;}.home-screen .gold-rule{margin-top:10px;}.home-screen .home-hero>div{margin-block:8px!important;}}
   </style>
 </head>
 <body>
