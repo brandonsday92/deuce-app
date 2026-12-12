@@ -231,7 +231,7 @@ function FadeIn({children,delay=0,style}){
 
 function Sheet({visible,onClose,title,children}){
   if(!visible)return null;
-  return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center",backdropFilter:"blur(2px)"}} onClick={onClose}><div style={{background:DS.color.bgSecondary,width:"100%",maxWidth:480,maxHeight:"88vh",overflowY:"auto",borderTop:`1px solid ${DS.color.border}`,padding:"0 28px 48px"}} onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",padding:"16px 0 24px"}}><div style={{width:32,height:1,background:DS.color.border}}/></div>{title&&<><Display size={22} weight={400} style={{marginBottom:8}}>{title}</Display><Rule style={{marginBottom:24}}/></>}{children}</div></div>;
+  return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center",backdropFilter:"blur(2px)"}} onClick={onClose}><div className="app-scroll" style={{background:DS.color.bgSecondary,width:"100%",maxWidth:480,maxHeight:"min(88vh, 88dvh)",overflowY:"auto",borderTop:`1px solid ${DS.color.border}`,padding:"0 28px 48px"}} onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",padding:"16px 0 24px"}}><div style={{width:32,height:1,background:DS.color.border}}/></div>{title&&<><Display size={22} weight={400} style={{marginBottom:8}}>{title}</Display><Rule style={{marginBottom:24}}/></>}{children}</div></div>;
 }
 
 function PrecisionBar({entered,required}){
@@ -246,7 +246,7 @@ function PrecisionBar({entered,required}){
 function TrumpSelector({dealerName, onSelect}){
   const [selected, setSelected] = useState(null);
   return (
-    <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"40px 28px"}}>
+    <div className="app-scroll app-centered" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"40px 28px"}}>
       <FadeIn>
         <EyeBrow color={DS.color.gold} style={{textAlign:"center",marginBottom:16}}>Round XIII</EyeBrow>
         <Display size={26} weight={400} style={{textAlign:"center",marginBottom:8}}>Choose Trump</Display>
@@ -621,7 +621,7 @@ function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSe
 // ─── HOME ─────────────────────────────────────────────────────────────────────
 function HomeScreen({onNewGame,onContinue,hasSaved,finished}){
   return (
-    <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"60px 40px"}}>
+    <div className="app-scroll app-centered" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"clamp(20px, 7dvh, 60px) 28px"}}>
       <div style={{width:"100%",maxWidth:360}}>
         <FadeIn delay={0}>
           <div style={{display:"flex",flexDirection:"column",alignItems:"center",marginBottom:64}}>
@@ -882,7 +882,7 @@ function SetupScreen({onStart,onBack}){
 
 
   return (
-    <div style={{flex:1,overflowY:"auto",padding:"32px 28px 60px"}} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+    <div className="app-scroll" style={{flex:1,overflowY:"auto",padding:"32px 28px 60px"}} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
       {dragging&&touchDragPos&&(
         <div style={{position:"fixed",left:touchDragPos.x-60,top:touchDragPos.y-22,background:DS.color.gold,color:DS.color.bg,fontFamily:DS.font.sans,fontSize:13,fontWeight:500,padding:"8px 16px",pointerEvents:"none",zIndex:999,letterSpacing:"0.05em",opacity:0.92,boxShadow:"0 4px 20px rgba(0,0,0,0.5)"}}>
           {names[parseInt(dragging)]}
@@ -1127,7 +1127,7 @@ function GameScreen({gameState,onAction,onShowHistory,onAbandon}){
   const trumpSuitObj=trumpSuit?SUITS.find(s=>s.id===trumpSuit):null;
 
   return (
-    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+    <div className="app-panel" style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
       <div style={{background:DS.color.bgSecondary,borderBottom:`1px solid ${DS.color.border}`,padding:"12px 18px",flexShrink:0}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div>
@@ -1171,7 +1171,7 @@ function GameScreen({gameState,onAction,onShowHistory,onAbandon}){
         </div>
       </div>
 
-      <div style={{flex:1,overflowY:"auto",padding:"14px 14px 16px"}}>
+      <div className="app-scroll" style={{flex:1,overflowY:"auto",padding:"14px 14px 16px"}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,marginBottom:12}}>
           <div style={{flex:1,height:1,background:DS.color.borderSubtle}}/>
           <div style={{fontFamily:DS.font.sans,fontSize:12,fontWeight:500,letterSpacing:"0.14em",textTransform:"uppercase",color:DS.color.textSecondary,textAlign:"center"}}>
@@ -1220,7 +1220,7 @@ function HistoryScreen({gameState,onClose,onEdit}){
   const done=[...rounds].filter(r=>r.phase==="complete").reverse();
   const cfg=config||getVariantConfig(4);
   return (
-    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+    <div className="app-panel" style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 22px",borderBottom:`1px solid ${DS.color.border}`,flexShrink:0}}>
         <Display size={20} weight={400}>History</Display>
         <button onClick={onClose} style={{background:"rgba(255,255,255,0.05)",border:`1px solid ${DS.color.border}`,color:DS.color.textSecondary,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 16px",borderRadius:999}}>Close</button>
@@ -1228,7 +1228,7 @@ function HistoryScreen({gameState,onClose,onEdit}){
       {done.length===0?(
         <div style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center"}}><UI color={DS.color.textMuted}>No rounds completed yet.</UI></div>
       ):(
-        <div style={{flex:1,overflowY:"auto"}}>
+        <div className="app-scroll" style={{flex:1,overflowY:"auto"}}>
           {done.map(round=>{
             const dealer=getDealerForRound(seatOrder,players,initialSeatIdx,round.roundNumber);
             const cards=cardsDealt(round.roundNumber,cfg);
@@ -1314,7 +1314,7 @@ function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
   const totalTricks=tid=>totalTricksFor(rounds,tid);
 
   return (
-    <div style={{flex:1,overflowY:"auto",padding:"40px 22px 64px"}}>
+    <div className="app-scroll" style={{flex:1,overflowY:"auto",padding:"40px 22px 64px"}}>
       <FadeIn>
         <div style={{textAlign:"center",marginBottom:48}}>
           <div style={{display:"flex",justifyContent:"center",gap:16,marginBottom:28}}>
@@ -1418,7 +1418,7 @@ export default function TheDeuceApp(){
   return (
     <>
       <FontLoader/>
-      <div style={{position:"fixed",inset:0,background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)"}}>
+      <div className="app-shell" style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
         {storageError&&<div role="alert" style={{padding:"8px 14px",background:"#40282A",color:DS.color.text,fontSize:12,lineHeight:1.4,flexShrink:0}}>{storageError}</div>}
         {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished}/>}
         {screen==="setup"&&<SetupScreen onStart={requestStart} onBack={()=>setScreen("home")}/>}

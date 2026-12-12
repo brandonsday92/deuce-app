@@ -1,2 +1,27 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0E0E0F"><title>The Deuce</title><style>*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}html,body,#root{height:100%;background:#0E0E0F}body{overflow:hidden}button:focus-visible,input:focus-visible{outline:2px solid #C9A24E;outline-offset:3px}</style></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0E0E0F">
+  <title>The Deuce</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: #0E0E0F; }
+    body { position: fixed; inset: 0; }
+    #root { width: 100%; height: 100%; height: 100dvh; overflow: hidden; }
+    .app-shell { width: 100%; height: 100%; min-height: 0; }
+    .app-panel { min-height: 0; min-width: 0; }
+    .app-scroll { min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+    .app-centered > * { flex-shrink: 0; margin-top: auto; margin-bottom: auto; }
+    button { touch-action: manipulation; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #C9A24E; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>
