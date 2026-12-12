@@ -1,11 +1,11 @@
 {
   "name": "the-deuce",
-  "version": "21.0.1",
+  "version": "22.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/build-pwa.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

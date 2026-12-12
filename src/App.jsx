@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { usePwa, AppUtilities } from "./pwa.jsx";
 
-// ─── DESIGN SYSTEM v21 ─────────────────────────────────────────────────────────
+// ─── DESIGN SYSTEM v22 ─────────────────────────────────────────────────────────
 const DS = {
   color: {
-    bg:"#0E0E0F", bgSecondary:"#17181A", card:"#111214",
+    bg:"#0D0D0D", bgSecondary:"#17181A", card:"#111214",
     text:"#F4F2EC", textSecondary:"#A7A9AC", textMuted:"#8A8C90",
-    gold:"#C9A24E", brass:"#9F8455",
-    border:"#232427", borderSubtle:"#1C1D1F",
-    positive:"#7A9E7E", negative:"#9E7A7A",
+    gold:"#C9A24E", brass:"#9F8455", goldLight:"#D9BA85",
+    border:"#39342C", borderSubtle:"#262729",
+    positive:"#8AB491", negative:"#C18E8E",
   },
   // Official physical deck colors; gold is a UI accent, not a normal suit.
   sigil:{ I:"#1E5B4A", II:"#4A6172", III:"#5A5D63", IV:"#7B1E28" },
@@ -33,23 +34,37 @@ const FontLoader = () => {
 
 // ─── SIGILS ───────────────────────────────────────────────────────────────────
 function SigilI({size=20,color=DS.sigil.I,style}){
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><path d="M12 2 22 12 12 22 2 12Z M12 7 17 12 12 17 7 12Z" stroke={color} strokeWidth="1.3"/></svg>;
+  return <svg width={size} height={size} viewBox="0 0 120 120" fill="none" style={{flexShrink:0,...style}} aria-hidden="true">
+    <path d="M60 8 112 60 60 112 8 60Z M60 20 100 60 60 100 20 60Z" fill={color} fillRule="evenodd"/>
+    <path d="M60 29 91 60 60 91 29 60Z M60 39 81 60 60 81 39 60Z M60 49 71 60 60 71 49 60Z M60 55 65 60 60 65 55 60Z" fill={color} fillRule="evenodd"/>
+  </svg>;
 }
 function SigilII({size=20,color=DS.sigil.II,style}){
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><circle cx="12" cy="12" r="9" stroke={color} strokeWidth="1.3"/><circle cx="12" cy="12" r="2.8" fill={color}/></svg>;
+  return <svg width={size} height={size} viewBox="0 0 120 120" fill={color} style={{flexShrink:0,...style}} aria-hidden="true">
+    <path d="M56 9 A51.2 51.2 0 0 0 56 111 L56 95 A35.2 35.2 0 0 1 56 25Z"/>
+    <path d="M64 9 A51.2 51.2 0 0 1 64 111 L64 95 A35.2 35.2 0 0 0 64 25Z"/>
+    <circle cx="60" cy="60" r="16"/>
+  </svg>;
 }
 function SigilIII({size=20,color=DS.sigil.III,style}){
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><path d="M12 2 21 7 21 17 12 22 3 17 3 7Z M12 7 16.5 9.5 16.5 14.5 12 17 7.5 14.5 7.5 9.5Z" stroke={color} strokeWidth="1.3"/></svg>;
+  return <svg width={size} height={size} viewBox="0 0 120 120" style={{flexShrink:0,...style}} aria-hidden="true">
+    <path d="M60 5 108 32 108 88 60 115 12 88 12 32Z M60 21 94 40 94 80 60 99 26 80 26 40Z" fill={color} fillRule="evenodd"/>
+    <path d="M60 32 84 46 84 74 60 88 36 74 36 46Z" stroke={color} strokeWidth="5" fill="none"/>
+  </svg>;
 }
-// The everyday Sovereign mark is a spearhead; the aperture is exclusive to the special Deuce coin.
+// Everyday Sovereign: angular outer arrow and a separate faceted spear.
 function SigilIV({size=20,color=DS.sigil.IV,style}){
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><path d="M12 2 21 21 12 16 3 21Z M12 2V16 M7 16 12 8 17 16" stroke={color} strokeWidth="1.3" strokeLinejoin="miter"/></svg>;
+  return <svg width={size} height={size} viewBox="0 0 120 120" style={{flexShrink:0,...style}} aria-hidden="true">
+    <path d="M60 5 112 97 82 86 88 78 60 31 32 78 38 86 8 97Z" fill={color}/>
+    <path d="M60 44 75 94 60 112 45 94Z" fill={color}/>
+    <path d="M60 44 60 112 75 94Z M60 5 60 31 88 78 112 97Z" fill="#0D0D0D" opacity=".28"/>
+  </svg>;
 }
 
 function Sigil({ which, size=20, color, style }) {
   const M = { I:SigilI, II:SigilII, III:SigilIII, IV:SigilIV };
   const C = M[which]; if(!C) return null;
-  return <C size={size} color={color||DS.sigil[which]} style={style}/>;
+  return <C size={size} color={color||SUIT_INFO[which]?.ink||DS.sigil[which]} style={style}/>;
 }
 
 // ─── GAME VARIANT CONFIG ──────────────────────────────────────────────────────
@@ -208,15 +223,15 @@ function AnimatedNumber({value,size=20,color}){
 }
 
 function Stepper({value,onChange,min=0,max=13}){
-  const btn=(label,action,disabled)=><button type="button" disabled={disabled} aria-label={label==="+"?"Increase":"Decrease"} onClick={action} style={{width:44,height:44,background:disabled?"transparent":DS.color.bgSecondary,border:`1px solid ${disabled?DS.color.borderSubtle:DS.color.border}`,color:disabled?DS.color.textMuted:DS.color.text,fontFamily:DS.font.sans,fontSize:20,fontWeight:400,cursor:disabled?"default":"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:`all ${DS.motion.fast}`,flexShrink:0,borderRadius:0,WebkitTapHighlightColor:"transparent"}}>{label}</button>;
+  const btn=(label,action,disabled)=><button type="button" disabled={disabled} aria-label={label==="+"?"Increase":"Decrease"} onClick={action} style={{width:44,height:44,background:disabled?"transparent":DS.color.bgSecondary,border:`1px solid ${disabled?DS.color.borderSubtle:DS.color.border}`,color:disabled?DS.color.textMuted:DS.color.goldLight,fontFamily:DS.font.sans,fontSize:22,fontWeight:400,cursor:disabled?"default":"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:`all ${DS.motion.fast}`,flexShrink:0,borderRadius:0,WebkitTapHighlightColor:"transparent"}}>{label}</button>;
   return <div style={{display:"flex",alignItems:"center",gap:10}}>{btn("−",()=>onChange(value-1),value<=min)}<span style={{fontFamily:DS.font.sans,fontSize:26,fontWeight:500,color:DS.color.text,minWidth:36,textAlign:"center",letterSpacing:"-0.02em"}}>{value}</span>{btn("+",()=>onChange(value+1),value>=max)}</div>;
 }
 
 function Btn({label,onClick,variant="primary",disabled=false}){
   const [hover,setHover]=useState(false);
-  const base={fontFamily:DS.font.sans,fontWeight:500,cursor:disabled?"default":"pointer",fontSize:12,letterSpacing:"0.2em",textTransform:"uppercase",padding:"17px 28px",width:"100%",transition:`all ${DS.motion.normal}`,opacity:disabled?0.3:1,borderRadius:0,WebkitTapHighlightColor:"transparent",minHeight:58};
+  const base={fontFamily:DS.font.sans,fontWeight:600,cursor:disabled?"default":"pointer",fontSize:12,letterSpacing:"0.15em",textTransform:"uppercase",padding:"16px 20px",width:"100%",transition:`all ${DS.motion.normal}`,opacity:disabled?0.3:1,borderRadius:0,WebkitTapHighlightColor:"transparent",minHeight:58};
   const variants={
-    primary:{background:hover&&!disabled?DS.color.gold:"rgba(199,165,106,0.08)",border:`1px solid ${DS.color.gold}`,color:hover&&!disabled?DS.color.bg:DS.color.gold},
+    primary:{background:hover&&!disabled?DS.color.gold:"#282218",border:`1px solid ${DS.color.gold}`,color:hover&&!disabled?DS.color.bg:DS.color.goldLight},
     secondary:{background:hover&&!disabled?"rgba(255,255,255,0.04)":"transparent",border:`1px solid ${DS.color.border}`,color:hover&&!disabled?DS.color.text:DS.color.textSecondary},
     ghost:{background:"transparent",border:"none",color:hover&&!disabled?DS.color.textSecondary:DS.color.textMuted,width:"auto",padding:"12px 0",minHeight:"auto"},
   };
@@ -287,7 +302,7 @@ function TeamCard({team,players,cardsThisRound,phase,bids,tricks,onBidChange,onT
   const scoreColor=roundScore===null?DS.color.textMuted:roundScore>=0?DS.color.positive:DS.color.negative;
   const totalColor=runningTotal>0?DS.color.positive:runningTotal<0?DS.color.negative:DS.color.textSecondary;
   return (
-    <div style={{background:DS.color.card,border:`1px solid ${DS.color.border}`,marginBottom:10}}>
+    <div className="team-panel" style={{background:DS.color.card,border:`1px solid ${DS.color.border}`,borderTop:`2px solid ${meta.color}`,marginBottom:12}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"14px 18px 12px"}}>
         <div style={{display:"flex",alignItems:"center",gap:10}}>
           <Sigil which={meta.sigil} size={16} color={meta.color}/>
@@ -298,7 +313,7 @@ function TeamCard({team,players,cardsThisRound,phase,bids,tricks,onBidChange,onT
         </div>
         <div style={{textAlign:"right"}}>
           <EyeBrow style={{marginBottom:2}}>Total</EyeBrow>
-          <AnimatedNumber value={runningTotal} size={22} color={totalColor}/>
+          <AnimatedNumber value={runningTotal} size={28} color={totalColor}/>
         </div>
       </div>
       <Rule/>
@@ -306,7 +321,7 @@ function TeamCard({team,players,cardsThisRound,phase,bids,tricks,onBidChange,onT
         {teamPlayers.map((player,i)=>(
           <div key={player.id}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",minHeight:52}}>
-              <div style={{fontFamily:DS.font.sans,fontSize:15,fontWeight:400,color:DS.color.text}}>{player.name}</div>
+              <div style={{fontFamily:DS.font.sans,fontSize:16,fontWeight:400,color:DS.color.text,minWidth:0,overflowWrap:"anywhere",paddingRight:8}}>{player.name}</div>
               {phase==="bidding"?(
                 <Stepper value={bids[player.id]??0} onChange={val=>onBidChange(player.id,val)} min={0} max={cardsThisRound}/>
               ):(
@@ -321,13 +336,13 @@ function TeamCard({team,players,cardsThisRound,phase,bids,tricks,onBidChange,onT
         ))}
       </div>
       <Rule/>
-      <div style={{display:"flex",padding:"12px 18px"}}>
+      <div className="team-metrics" style={{display:"flex",padding:"12px 10px"}}>
         {[
           {label:"Contract",content:<span style={{fontFamily:DS.font.sans,fontSize:22,fontWeight:400,color:DS.color.text,letterSpacing:"-0.02em"}}>{teamBid}</span>},
           {label:"Tricks",content:phase==="tricks"?<Stepper value={tricks[team.id]??0} onChange={val=>onTricksChange(team.id,val)} min={0} max={cardsThisRound}/>:<span style={{fontFamily:DS.font.sans,fontSize:22,fontWeight:400,color:phase==="complete"?DS.color.text:DS.color.textMuted,letterSpacing:"-0.02em"}}>{phase==="complete"?teamTricks:"—"}</span>},
           {label:"Round",content:<span style={{fontFamily:DS.font.sans,fontSize:22,fontWeight:400,color:scoreColor,letterSpacing:"-0.02em"}}>{roundScore===null?"—":roundScore>0?`+${roundScore}`:roundScore<0?`−${Math.abs(roundScore)}`:"0"}</span>},
         ].map((s,i)=>(
-          <div key={i} style={{flex:1,textAlign:"center",borderLeft:i>0?`1px solid ${DS.color.border}`:"none"}}>
+          <div key={i} style={{flex:i===1&&phase==="tricks"?"0 0 auto":1,minWidth:0,padding:"0 4px",textAlign:"center",borderLeft:i>0?`1px solid ${DS.color.border}`:"none"}}>
             <EyeBrow style={{marginBottom:5}}>{s.label}</EyeBrow>
             {s.content}
           </div>
@@ -502,7 +517,7 @@ function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSe
   };
 
   return (
-    <div style={{
+    <div className="seating-panel" style={{
       position:"relative", userSelect:"none", WebkitUserSelect:"none",
       touchAction: draggingSeat !== null ? "none" : "auto",
     }}>
@@ -518,7 +533,7 @@ function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSe
         onTouchCancel={() => { setDraggingSeat(null); setOverSeat(null); dragMoved.current=false; }}
       >
         {/* Table */}
-        <circle cx={cx} cy={cy} r={36} fill={DS.color.bgSecondary} stroke={DS.color.border} strokeWidth="1"/>
+        <circle cx={cx} cy={cy} r={39} fill={DS.color.bgSecondary} stroke={DS.color.brass} strokeWidth=".8"/><circle cx={cx} cy={cy} r={33} fill="none" stroke={DS.color.border} strokeWidth="1"/>
         <text x={cx} y={cy+4} textAnchor="middle" fontFamily={DS.font.serif} fontSize="10" fill={DS.color.textMuted} letterSpacing="1">TABLE</text>
         {/* Partner lines */}
         {partnerLines}
@@ -619,35 +634,36 @@ function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSe
 }
 
 // ─── HOME ─────────────────────────────────────────────────────────────────────
-function HomeScreen({onNewGame,onContinue,hasSaved,finished}){
+function HomeScreen({onNewGame,onContinue,hasSaved,finished,pwa,canUpdate}){
   return (
-    <div className="app-scroll app-centered" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"clamp(20px, 7dvh, 60px) 28px"}}>
+    <div className="app-scroll app-centered home-screen" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"clamp(16px, 4dvh, 36px) 24px"}}>
       <div style={{width:"100%",maxWidth:360}}>
-        <FadeIn delay={0}>
-          <div style={{display:"flex",flexDirection:"column",alignItems:"center",marginBottom:64}}>
-            <div style={{display:"flex",gap:18,alignItems:"center",marginBottom:32}}>
-              <Sigil which="I" size={13}/><Sigil which="II" size={13}/><Sigil which="III" size={13}/><Sigil which="IV" size={13}/>
+        <FadeIn>
+          <div className="ceremonial home-hero">
+            <div className="deco-corners" aria-hidden="true"/>
+            <EyeBrow color={DS.color.brass} style={{textAlign:"center",marginBottom:16}}>A Premium Trick-Taking Game</EyeBrow>
+            <h1 className="wordmark"><span>THE</span><strong>DEUCE</strong></h1>
+            <div className="gold-rule" aria-hidden="true"/>
+            <div style={{display:"flex",justifyContent:"center",gap:18,alignItems:"center",margin:"20px 0"}}>
+              {Object.keys(SUIT_INFO).map(which=><Sigil key={which} which={which} size={23}/>)}
             </div>
-            <div style={{fontFamily:DS.font.serif,fontSize:46,fontWeight:400,letterSpacing:"0.18em",color:DS.color.text,textAlign:"center",marginBottom:16}}>THE DEUCE</div>
-            <div style={{width:40,height:1,background:DS.color.gold,marginBottom:16}}/>
-            <div style={{fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.22em",textTransform:"uppercase",color:DS.color.textMuted,textAlign:"center"}}>Strategy is Beautiful.</div>
+            <EyeBrow color={DS.color.textSecondary} style={{textAlign:"center",letterSpacing:"0.16em"}}>Four Sigils. One Title.</EyeBrow>
           </div>
         </FadeIn>
-        <FadeIn delay={200}>
-          <div style={{display:"flex",flexDirection:"column",gap:10}}>
-            <Btn label="New Game" onClick={onNewGame}/>
-            {hasSaved&&<Btn label={finished?"View Last Results":"Continue Game"} onClick={onContinue} variant="secondary"/>}
+        <FadeIn delay={120}>
+          <div style={{display:"flex",flexDirection:"column",gap:10,marginTop:24}}>
+            <Btn label="New Game" onClick={onNewGame} disabled={pwa.updating}/>
+            {hasSaved&&<Btn label={finished?"View Last Results":"Continue Game"} onClick={onContinue} variant="secondary" disabled={pwa.updating}/>}
           </div>
         </FadeIn>
-        <FadeIn delay={400}>
-          <div style={{display:"flex",justifyContent:"center",gap:28,marginTop:48}}>
-            {[["Variants","2 / 3 / 4 / 6 / 8"],["Rounds","Thirteen"],["Scoring","Classic"]].map(([l,v],i)=>(
-              <div key={i} style={{textAlign:"center"}}>
-                <EyeBrow style={{marginBottom:4}}>{l}</EyeBrow>
-                <UI size={11} color={DS.color.textMuted}>{v}</UI>
-              </div>
-            ))}
+        <FadeIn delay={220}>
+          <div className="home-facts">
+            <div><EyeBrow>Players</EyeBrow><UI size={12}>2 · 3 · 4 · 6 · 8</UI></div>
+            <div><EyeBrow>Rounds</EyeBrow><UI size={12}>Thirteen</UI></div>
+            <div><EyeBrow>Scoring</EyeBrow><UI size={12}>Classic</UI></div>
           </div>
+          <EyeBrow color={DS.color.brass} style={{textAlign:"center",margin:"20px 0 12px",letterSpacing:"0.1em"}}>Strategy is Beautiful.</EyeBrow>
+          <AppUtilities pwa={pwa} canUpdate={canUpdate}/>
         </FadeIn>
       </div>
     </div>
@@ -890,7 +906,7 @@ function SetupScreen({onStart,onBack}){
       )}
 
       {/* Nav */}
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:36}}>
+      <div className="setup-nav" style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:28}}>
         <button onClick={backAction} style={{background:"none",border:"none",color:DS.color.textMuted,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:0}}>← Back</button>
         <div style={{display:"flex",gap:6,alignItems:"center"}}>
           {steps.map((s,i)=>(
@@ -913,7 +929,7 @@ function SetupScreen({onStart,onBack}){
               const isSelected=playerCount===n;
               const desc={2:"Head-to-Head · Individual",3:"Individual · No teams",4:"2 Partnerships · Base game",6:"3 Partnerships of 2",8:"2 Partnerships of 4"}[n];
               return (
-                <div key={n} onClick={()=>{setPlayerCount(n);applyCount(n,sixStructure);}}
+                <div className="variant-panel" key={n} onClick={()=>{setPlayerCount(n);applyCount(n,sixStructure);}}
                   style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 20px",cursor:"pointer",border:`1px solid ${isSelected?DS.color.gold:DS.color.border}`,background:isSelected?"rgba(199,165,106,0.06)":"transparent",transition:`all ${DS.motion.normal}`}}>
                   <div style={{display:"flex",alignItems:"center",gap:14}}>
                     <div style={{width:18,height:18,borderRadius:"50%",border:`1px solid ${isSelected?DS.color.gold:DS.color.border}`,background:isSelected?DS.color.gold:"transparent",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
@@ -976,9 +992,9 @@ function SetupScreen({onStart,onBack}){
             {assignment.map((slots,ti)=>{
               const meta=TEAM_COLORS[ti%TEAM_COLORS.length];
               return (
-                <div key={ti} ref={el=>teamRefs.current[ti]=el}
+                <div className="partnership-panel" key={ti} ref={el=>teamRefs.current[ti]=el}
                   onDragOver={e=>onDragOverTeam(e,ti)} onDrop={e=>onDropTeam(e,ti)}
-                  style={{border:`1px solid ${DS.color.border}`}}>
+                  style={{background:DS.color.card,border:`1px solid ${DS.color.border}`,borderTop:`2px solid ${meta.color}`}}>
                   {/* Team name */}
                   <div style={{padding:"10px 16px",borderBottom:`1px solid ${DS.color.border}`,display:"flex",alignItems:"center",gap:10,background:"rgba(255,255,255,0.02)"}}>
                     <Sigil which={meta.sigil} size={13} color={meta.color}/>
@@ -1128,15 +1144,15 @@ function GameScreen({gameState,onAction,onShowHistory,onAbandon}){
 
   return (
     <div className="app-panel" style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-      <div style={{background:DS.color.bgSecondary,borderBottom:`1px solid ${DS.color.border}`,padding:"12px 18px",flexShrink:0}}>
+      <div className="round-header" style={{background:DS.color.bgSecondary,borderBottom:`1px solid ${DS.color.brass}`,padding:"12px 18px",flexShrink:0}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div>
             <EyeBrow style={{marginBottom:3}}>Round</EyeBrow>
-            <div style={{fontFamily:DS.font.serif,fontSize:28,fontWeight:400,color:DS.color.text,letterSpacing:"0.02em"}}>
+            <div style={{fontFamily:DS.font.serif,fontSize:32,fontWeight:400,color:DS.color.goldLight,letterSpacing:"0.02em"}}>
               {NUMERALS[currentRound-1]}<span style={{fontFamily:DS.font.sans,fontSize:13,fontWeight:400,color:DS.color.textSecondary,marginLeft:10,letterSpacing:"0.06em"}}>of XIII</span>
             </div>
           </div>
-          <div style={{display:"flex",gap:3,alignItems:"center"}}>
+          <div className="round-progress" style={{display:"flex",gap:3,alignItems:"center"}}>
             {Array.from({length:13},(_,i)=>(
               <div key={i} style={{width:i<currentRound?12:3,height:1,background:i<currentRound?DS.color.gold:DS.color.border,transition:`all ${DS.motion.slow}`}}/>
             ))}
@@ -1221,8 +1237,8 @@ function HistoryScreen({gameState,onClose,onEdit}){
   const cfg=config||getVariantConfig(4);
   return (
     <div className="app-panel" style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 22px",borderBottom:`1px solid ${DS.color.border}`,flexShrink:0}}>
-        <Display size={20} weight={400}>History</Display>
+      <div className="round-header" style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 22px",borderBottom:`1px solid ${DS.color.brass}`,flexShrink:0}}>
+        <Display size={28} color={DS.color.goldLight} weight={400}>History</Display>
         <button onClick={onClose} style={{background:"rgba(255,255,255,0.05)",border:`1px solid ${DS.color.border}`,color:DS.color.textSecondary,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 16px",borderRadius:999}}>Close</button>
       </div>
       {done.length===0?(
@@ -1233,7 +1249,7 @@ function HistoryScreen({gameState,onClose,onEdit}){
             const dealer=getDealerForRound(seatOrder,players,initialSeatIdx,round.roundNumber);
             const cards=cardsDealt(round.roundNumber,cfg);
             return (
-              <div key={round.roundNumber} style={{borderBottom:`1px solid ${DS.color.borderSubtle}`}}>
+              <div className="history-round" key={round.roundNumber} style={{border:`1px solid ${DS.color.border}`,background:DS.color.card,margin:"12px 12px 0"}}>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 22px",borderBottom:`1px solid ${DS.color.borderSubtle}`}}>
                   <div style={{display:"flex",alignItems:"center",gap:14}}>
                     <Display size={13} weight={400} color={DS.color.gold}>Round {NUMERALS[round.roundNumber-1]}</Display>
@@ -1316,14 +1332,14 @@ function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
   return (
     <div className="app-scroll" style={{flex:1,overflowY:"auto",padding:"40px 22px 64px"}}>
       <FadeIn>
-        <div style={{textAlign:"center",marginBottom:48}}>
+        <div className="ceremonial victory-panel" style={{textAlign:"center",marginBottom:28}}><div className="deco-corners" aria-hidden="true"/>
           <div style={{display:"flex",justifyContent:"center",gap:16,marginBottom:28}}>
-            <Sigil which="I" size={12}/><Sigil which="II" size={12}/><Sigil which="III" size={12}/><Sigil which="IV" size={12}/>
+            <Sigil which="I" size={18}/><Sigil which="II" size={18}/><Sigil which="III" size={18}/><Sigil which="IV" size={18}/>
           </div>
           {winner?(
             <>
               <EyeBrow color={DS.color.gold} style={{marginBottom:14,textAlign:"center"}}>The Title</EyeBrow>
-              <Display size={36} weight={400} style={{letterSpacing:"0.06em",marginBottom:10}}>{winner.name}</Display>
+              <Display size={42} color={DS.color.goldLight} weight={400} style={{letterSpacing:"0.035em",marginBottom:10,overflowWrap:"anywhere"}}>{winner.name}</Display>
               <UI size={12} color={DS.color.textMuted} style={{letterSpacing:"0.08em"}}>{margin>0?`Victory by ${margin} point${margin!==1?"s":""}`:`Scores tied · won by ${trickMargin} trick${trickMargin!==1?"s":""}`}</UI>
             </>
           ):(
@@ -1340,7 +1356,7 @@ function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
             const meta=TEAM_COLORS[teams.indexOf(t)%TEAM_COLORS.length];
             const score=totals[t.id]??0;const isW=winner?.id===t.id;
             return (
-              <div key={t.id} style={{flex:"1 1 120px",background:DS.color.card,border:`1px solid ${isW?DS.color.gold:DS.color.border}`,padding:16}}>
+              <div key={t.id} style={{flex:"1 1 120px",background:DS.color.card,border:`1px solid ${isW?DS.color.gold:DS.color.border}`,borderTop:`2px solid ${isW?DS.color.gold:meta.color}`,padding:16,minWidth:0,overflowWrap:"anywhere"}}>
                 {isW&&<EyeBrow color={DS.color.gold} style={{marginBottom:8}}>Title</EyeBrow>}
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
                   <Sigil which={meta.sigil} size={13} color={meta.color}/><Display size={13} weight={400} color={meta.color}>{t.name}</Display>
@@ -1391,6 +1407,7 @@ export default function TheDeuceApp(){
   const [showHistory,setShowHistory]=useState(false);
   const [editingRound,setEditingRound]=useState(null);
   const [pendingGame,setPendingGame]=useState(null);
+  const pwa=usePwa();
   const saveAndSet=useCallback(next=>{
     gameRef.current=next;
     setGameState(next);
@@ -1420,7 +1437,7 @@ export default function TheDeuceApp(){
       <FontLoader/>
       <div className="app-shell" style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
         {storageError&&<div role="alert" style={{padding:"8px 14px",background:"#40282A",color:DS.color.text,fontSize:12,lineHeight:1.4,flexShrink:0}}>{storageError}</div>}
-        {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished}/>}
+        {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished} pwa={pwa} canUpdate={!storageError}/>}
         {screen==="setup"&&<SetupScreen onStart={requestStart} onBack={()=>setScreen("home")}/>}
         {screen==="game"&&gameState&&!showHistory&&!showTrumpPicker&&<GameScreen gameState={gameState} onAction={handleAction} onShowHistory={()=>setShowHistory(true)} onAbandon={()=>setScreen("home")}/>}
         {screen==="game"&&gameState&&showTrumpPicker&&<TrumpSelector dealerName={dealer?.name||"Dealer"} onSelect={suit=>handleAction({type:"setTrump",suit})}/>}

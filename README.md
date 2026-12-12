@@ -1,4 +1,4 @@
-# THE DEUCE — V21
+# THE DEUCE — V22
 
 A mobile-first companion scorekeeper for the physical card game. React + Vite, no backend or accounts. Game data is stored locally in the browser.
 
@@ -19,3 +19,11 @@ Import this repository into Netlify. The included `netlify.toml` specifies `npm 
 
 The old GitHub version is preserved on `backup/pre-v21`. The V21 logic and a mobile-sized Chromium UI were checked before import; the standard Vite build and physical-phone testing remain to be verified.
 
+
+## V22 — Brand & app experience
+
+- Four reference-inspired vector sigils, charcoal and gold panels, and a framed wordmark.
+- Installable PWA, version indicator and offline app shell. Generated PNG icons and content-hashed service worker are built into `dist` by `npm run build`.
+- New versions wait for activation. Use Update now on the home screen; gameplay is never automatically reloaded. Service worker caches contain static assets only. Existing `the_deuce_v2` browser storage and schema are unchanged.
+- Installed web apps can have separate browser storage on some devices. Finish a game before switching contexts. Offline fonts fall back to installed system fonts if the external font service is unavailable.
+- On iPhone, open in Safari > Share > Add to Home Screen. On Android, use Chrome's Install app menu.
