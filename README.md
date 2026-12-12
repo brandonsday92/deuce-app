@@ -27,3 +27,7 @@ The old GitHub version is preserved on `backup/pre-v21`. The V21 logic and a mob
 - New versions wait for activation. Use Update now on the home screen; gameplay is never automatically reloaded. Service worker caches contain static assets only. Existing `the_deuce_v2` browser storage and schema are unchanged.
 - Installed web apps can have separate browser storage on some devices. Finish a game before switching contexts. Offline fonts fall back to installed system fonts if the external font service is unavailable.
 - On iPhone, open in Safari > Share > Add to Home Screen. On Android, use Chrome's Install app menu.
+
+## V23 — Mobile gameplay
+
+Compact phase-specific scorecard, fixed standings and primary action, clockwise bidding, first leader (ties resolved in bidding order), direct number picker, atomic two-side trick entry, compact setup and expandable history/results. Existing storage key, schema, scoring formula, and seating validation are unchanged. Large games or small screens may still scroll within the task area. V22 PWA installation and update behavior retained.
