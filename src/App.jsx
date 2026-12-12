@@ -1,719 +1,1264 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 
-// ─── DESIGN TOKENS ────────────────────────────────────────────────────────────
-const C = {
-  bg: "#0E0E0F",
-  surface: "#1A1A1D",
-  surfaceRaised: "#202024",
-  border: "#2A2A2F",
-  accent: "#C62828",
-  accentSubtle: "#3B1010",
-  accentText: "#EF5350",
-  positive: "#4CAF80",
-  negative: "#EF5350",
-  textPrimary: "#F0F0F2",
-  textSecondary: "#8A8A94",
-  textTertiary: "#52525A",
-  textDisabled: "#38383F",
-  teamA: "#0F2540",
-  teamAText: "#5B9BD5",
-  teamABorder: "#1E3A5F",
-  teamB: "#1E1028",
-  teamBText: "#9C6FD6",
-  teamBBorder: "#2D1B3D",
-  white: "#FFFFFF",
+// ─── DESIGN SYSTEM v21 ─────────────────────────────────────────────────────────
+const DS = {
+  color: {
+    bg:"#0E0E0F", bgSecondary:"#17181A", card:"#111214",
+    text:"#F4F2EC", textSecondary:"#A7A9AC", textMuted:"#8A8C90",
+    gold:"#C9A24E", brass:"#9F8455",
+    border:"#232427", borderSubtle:"#1C1D1F",
+    positive:"#7A9E7E", negative:"#9E7A7A",
+  },
+  // Official physical deck colors; gold is a UI accent, not a normal suit.
+  sigil:{ I:"#1E5B4A", II:"#4A6172", III:"#5A5D63", IV:"#7B1E28" },
+
+  font:{ serif:"'Bebas Neue','Arial Narrow',sans-serif", sans:"'Inter','system-ui',sans-serif" },
+  motion:{ slow:"0.5s cubic-bezier(0.4,0,0.2,1)", normal:"0.3s cubic-bezier(0.4,0,0.2,1)", fast:"0.15s cubic-bezier(0.4,0,0.2,1)" },
 };
+
+// Official faction-based suits. Display tints keep labels legible on the dark UI.
+const SUIT_INFO = {
+  I:   { name:"Vanguard",  pillar:"Vanguard Solutions", color:DS.sigil.I, ink:"#76B5A1" },
+  II:  { name:"Oracle",    pillar:"Oracle Intelligence", color:DS.sigil.II, ink:"#91B0C6" },
+  III: { name:"Shadow",    pillar:"The Orphanage", color:DS.sigil.III, ink:"#B4B7BD" },
+  IV:  { name:"Sovereign", pillar:"The Accord", color:DS.sigil.IV, ink:"#DB8B94" },
+};
+const TEAM_COLORS = Object.entries(SUIT_INFO).map(([sigil,suit])=>({sigil,color:suit.ink,bg:`${suit.color}18`}));
+const SUITS = Object.entries(SUIT_INFO).map(([sigil,suit])=>({id:suit.name.toLowerCase(),label:suit.name,pillar:suit.pillar,sigil,color:suit.color,ink:suit.ink}));
+
+const FontLoader = () => {
+  useEffect(()=>{ const l=document.createElement("link"); l.rel="stylesheet"; l.href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600&display=swap"; document.head.appendChild(l); return ()=>l.remove(); },[]);
+  return null;
+};
+
+// ─── SIGILS ───────────────────────────────────────────────────────────────────
+function SigilI({size=20,color=DS.sigil.I,style}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><path d="M12 2 22 12 12 22 2 12Z M12 7 17 12 12 17 7 12Z" stroke={color} strokeWidth="1.3"/></svg>;
+}
+function SigilII({size=20,color=DS.sigil.II,style}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><circle cx="12" cy="12" r="9" stroke={color} strokeWidth="1.3"/><circle cx="12" cy="12" r="2.8" fill={color}/></svg>;
+}
+function SigilIII({size=20,color=DS.sigil.III,style}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><path d="M12 2 21 7 21 17 12 22 3 17 3 7Z M12 7 16.5 9.5 16.5 14.5 12 17 7.5 14.5 7.5 9.5Z" stroke={color} strokeWidth="1.3"/></svg>;
+}
+// The everyday Sovereign mark is a spearhead; the aperture is exclusive to the special Deuce coin.
+function SigilIV({size=20,color=DS.sigil.IV,style}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true"><path d="M12 2 21 21 12 16 3 21Z M12 2V16 M7 16 12 8 17 16" stroke={color} strokeWidth="1.3" strokeLinejoin="miter"/></svg>;
+}
+
+function Sigil({ which, size=20, color, style }) {
+  const M = { I:SigilI, II:SigilII, III:SigilIII, IV:SigilIV };
+  const C = M[which]; if(!C) return null;
+  return <C size={size} color={color||DS.sigil[which]} style={style}/>;
+}
+
+// ─── GAME VARIANT CONFIG ──────────────────────────────────────────────────────
+// Returns config object for a given player count + optional 6p structure
+function getVariantConfig(playerCount, sixPlayerStructure="3teams") {
+  switch(playerCount) {
+    case 2: return { playerCount:2, teamSize:1, teamCount:2, cardCap:13, individual:true, hasFlipCard:true, structure:"individual" };
+    case 3: return { playerCount:3, teamSize:1, teamCount:3, cardCap:13, individual:true, hasFlipCard:true, structure:"individual" };
+    case 4: return { playerCount:4, teamSize:2, teamCount:2, cardCap:13, individual:false, hasFlipCard:false, structure:"2teams2" };
+    case 6:
+      if(sixPlayerStructure==="2teams") return { playerCount:6, teamSize:3, teamCount:2, cardCap:8, individual:false, hasFlipCard:true, structure:"2teams3" };
+      return { playerCount:6, teamSize:2, teamCount:3, cardCap:8, individual:false, hasFlipCard:true, structure:"3teams2" };
+    case 8: return { playerCount:8, teamSize:4, teamCount:2, cardCap:6, individual:false, hasFlipCard:true, structure:"2teams4" };
+    default: return getVariantConfig(4);
+  }
+}
+
+// Cards dealt in a given round for a variant
+function cardsDealt(roundNumber, config) {
+  return Math.min(roundNumber, config.cardCap);
+}
 
 // ─── SCORING ENGINE ───────────────────────────────────────────────────────────
 function calcRoundScore(bid, actual) {
-  if (actual >= bid) return bid * 3 + (actual - bid);
-  return -(bid * 3);
+  if(actual >= bid) return bid*3 + (actual-bid);
+  return -(bid*3);
 }
-
 function recalcAllRounds(rounds, teams) {
-  const totals = {};
-  teams.forEach(t => totals[t.id] = 0);
-  return rounds.map(r => {
-    if (r.phase !== "complete") return r;
-    const scores = {};
-    teams.forEach(t => {
-      scores[t.id] = calcRoundScore(r.teamBids[t.id] ?? 0, r.actualTricks[t.id] ?? 0);
-      totals[t.id] = (totals[t.id] ?? 0) + scores[t.id];
+  const totals={};
+  teams.forEach(t=>(totals[t.id]=0));
+  return rounds.map(r=>{
+    if(r.phase!=="complete") return r;
+    const scores={};
+    teams.forEach(t=>{
+      scores[t.id]=calcRoundScore(r.teamBids[t.id]??0, r.actualTricks[t.id]??0);
+      totals[t.id]=(totals[t.id]??0)+scores[t.id];
     });
-    return { ...r, scores, runningTotals: { ...totals } };
+    return {...r, scores, runningTotals:{...totals}};
   });
 }
 
-function getDealerForRound(players, initialIdx, round) {
-  return players[(initialIdx + round - 1) % 4];
+function getDealerForRound(seatOrder, players, initialSeatIdx, round) {
+  const n = seatOrder.length;
+  const idx = (initialSeatIdx+(round-1))%n;
+  const id = seatOrder[idx];
+  return players.find(p=>p.id===id)||players[0];
 }
 
-// ─── LOCAL STORAGE ────────────────────────────────────────────────────────────
-const SAVE_KEY = "deuce_game_v1";
-
-function saveGame(state) {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {}
+// ─── PERSISTENCE & GAME STATE ──────────────────────────────────────────────
+// Same key as v20 so a deployment on the existing origin retains its save.
+const SAVE_KEY="the_deuce_v2";
+const SAVE_BACKUP_KEY="the_deuce_v20_backup";
+// The v20 named suits map unambiguously. Older shape-only IDs are not guessed.
+const LEGACY_SUITS={surface:"vanguard",clout:"oracle"};
+const isFinished=g=>!!g&&g.rounds.every(r=>r.phase==="complete");
+const needsTrump=g=>!!g&&g.config.playerCount===4&&g.currentRound===13&&!isFinished(g)&&!SUITS.some(s=>s.id===g.rounds[12].trumpSuit);
+const sumValues=values=>Object.values(values).reduce((a,b)=>a+b,0);
+function totalTricksFor(rounds,tid){return rounds.filter(r=>r.phase==="complete").reduce((s,r)=>s+(r.actualTricks?.[tid]??0),0);}
+function getResults(game){
+  const {teams,rounds}=game;
+  const totals=rounds[12]?.runningTotals??{};
+  const score=t=>totals[t.id]??0;
+  const tricks=t=>totalTricksFor(rounds,t.id);
+  const sorted=[...teams].sort((a,b)=>score(b)-score(a)||tricks(b)-tricks(a));
+  const [first,second]=sorted;
+  const margin=first&&second?score(first)-score(second):0;
+  const trickMargin=first&&second?tricks(first)-tricks(second):0;
+  const winner=first&&second&&(margin>0||(margin===0&&trickMargin>0))?first:null;
+  const tied=first?sorted.filter(t=>score(t)===score(first)&&tricks(t)===tricks(first)):[];
+  return {totals,sorted,winner,margin,trickMargin,tied};
 }
-
-function loadGame() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch { return null; }
+function validCounts(values,ids,max){
+  return values&&ids.every(id=>Number.isInteger(values[id])&&values[id]>=0&&values[id]<=max);
 }
-
-function clearGame() {
-  try { localStorage.removeItem(SAVE_KEY); } catch {}
+function makeRound(n){return{roundNumber:n,phase:"bidding",bids:{},teamBids:{},actualTricks:{},scores:{},runningTotals:{},trumpSuit:null};}
+function initGame(players,teams,seatOrder,initialSeatIdx=0,config){
+  return {schemaVersion:21,players,teams,config,seatOrder:seatOrder||players.map(p=>p.id),initialSeatIdx,currentRound:1,rounds:Array.from({length:13},(_,i)=>makeRound(i+1))};
 }
-
-// ─── INIT ─────────────────────────────────────────────────────────────────────
-function makeRound(n) {
-  return { roundNumber: n, phase: "bidding", bids: {}, teamBids: {}, actualTricks: {}, scores: {}, runningTotals: {} };
+function migrateGame(g){
+  if(!g||!Array.isArray(g.players)||!Array.isArray(g.teams)||!Array.isArray(g.rounds)||g.rounds.length!==13||!Array.isArray(g.seatOrder)||![2,3,4,6,8].includes(g.players.length)||!Number.isInteger(g.currentRound)||g.currentRound<1||g.currentRound>13)throw Error("Unrecognized save");
+  const config=getVariantConfig(g.players.length,g.config?.structure==="2teams3"?"2teams":"3teams");
+  if(g.teams.length!==config.teamCount||g.teams.some(t=>!Array.isArray(t.playerIds)||t.playerIds.length!==config.teamSize)||g.seatOrder.length!==g.players.length||new Set(g.seatOrder).size!==g.players.length||!g.seatOrder.every(id=>g.players.some(p=>p.id===id)))throw Error("Invalid saved seating");
+  if(!Number.isInteger(g.initialSeatIdx)||g.initialSeatIdx<0||g.initialSeatIdx>=g.players.length)throw Error("Invalid saved dealer");
+  const teams=g.teams.map(t=>config.individual?{...t,name:g.players.find(p=>p.id===t.playerIds[0])?.name??t.name}:t);
+  const rounds=g.rounds.map((r,i)=>{
+    if(!r||r.roundNumber!==i+1||!["bidding","tricks","complete"].includes(r.phase))throw Error("Invalid saved round");
+    const trump=LEGACY_SUITS[r.trumpSuit]??r.trumpSuit??null;
+    const next={...makeRound(i+1),...r,trumpSuit:SUITS.some(s=>s.id===trump)?trump:null};
+    if(next.phase==="complete"&&(!validCounts(next.bids,g.players.map(p=>p.id),cardsDealt(i+1,config))||!validCounts(next.actualTricks,teams.map(t=>t.id),cardsDealt(i+1,config))||sumValues(next.actualTricks)!==cardsDealt(i+1,config)))throw Error("Invalid completed round");
+    return next;
+  });
+  return {...g,schemaVersion:21,config,teams,rounds:recalcAllRounds(rounds,teams)};
 }
-
-function initGame(players, teams, dealerIdx = 0) {
-  return { players, teams, currentRound: 1, initialDealerIdx: dealerIdx, rounds: Array.from({ length: 13 }, (_, i) => makeRound(i + 1)) };
-}
-
-// ─── SHARED UI COMPONENTS ─────────────────────────────────────────────────────
-
-function Stepper({ value, onChange, min = 0, max = 13 }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      <button onClick={() => value > min && onChange(value - 1)} disabled={value <= min}
-        style={{ width: 40, height: 40, borderRadius: 8, background: C.surfaceRaised,
-          border: `1px solid ${C.border}`, color: value <= min ? C.textDisabled : C.textPrimary,
-          fontSize: 22, cursor: value <= min ? "default" : "pointer",
-          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        −
-      </button>
-      <span style={{ fontFamily: "system-ui", fontSize: 28, fontWeight: 600,
-        color: C.textPrimary, minWidth: 40, textAlign: "center", letterSpacing: -1 }}>
-        {value}
-      </span>
-      <button onClick={() => value < max && onChange(value + 1)} disabled={value >= max}
-        style={{ width: 40, height: 40, borderRadius: 8, background: C.surfaceRaised,
-          border: `1px solid ${C.border}`, color: value >= max ? C.textDisabled : C.textPrimary,
-          fontSize: 22, cursor: value >= max ? "default" : "pointer",
-          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        +
-      </button>
-    </div>
-  );
-}
-
-function AnimatedNumber({ value, color, size = 22 }) {
-  const [delta, setDelta] = useState(null);
-  const [show, setShow] = useState(false);
-  const prev = useRef(value);
-  useEffect(() => {
-    const diff = value - prev.current;
-    if (diff !== 0 && prev.current !== 0) {
-      setDelta(diff); setShow(true);
-      setTimeout(() => setShow(false), 1400);
+function loadGame(){
+  try{
+    const raw=localStorage.getItem(SAVE_KEY);
+    if(!raw)return {game:null,error:null};
+    const parsed=JSON.parse(raw),game=migrateGame(parsed);
+    if(parsed.schemaVersion!==21&&!localStorage.getItem(SAVE_BACKUP_KEY)){
+      try{localStorage.setItem(SAVE_BACKUP_KEY,raw);}catch{/* preserve original active save if backup is unavailable */}
     }
-    prev.current = value;
-  }, [value]);
-  const fmt = n => n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "0";
-  return (
-    <div style={{ position: "relative", display: "inline-block" }}>
-      {show && delta !== null && (
-        <span style={{ position: "absolute", top: -16, left: "50%", transform: "translateX(-50%)",
-          fontSize: 11, fontWeight: 700, color: delta > 0 ? C.positive : C.negative,
-          whiteSpace: "nowrap", fontFamily: "system-ui", pointerEvents: "none" }}>
-          {fmt(delta)}
-        </span>
-      )}
-      <span style={{ color, fontFamily: "system-ui", fontWeight: 700, fontSize: size, letterSpacing: -0.5 }}>
-        {value < 0 ? `−${Math.abs(value)}` : value}
-      </span>
-    </div>
-  );
+    return {game,error:null};
+  }catch{return {game:null,error:"Your saved game could not be read. The existing browser data has not been deleted."};}
+}
+function saveGame(g){try{localStorage.setItem(SAVE_KEY,JSON.stringify(g));return true;}catch{return false;}}
+function updateRound(g,fn){const rounds=[...g.rounds],i=g.currentRound-1;rounds[i]=fn(rounds[i]);return {...g,rounds};}
+function applyGameAction(g,action){
+  const r=g.rounds[g.currentRound-1],max=cardsDealt(g.currentRound,g.config),pids=g.players.map(p=>p.id),tids=g.teams.map(t=>t.id);
+  const allowed=(id,value,ids)=>ids.includes(id)&&Number.isInteger(value)&&value>=0&&value<=max;
+  if(action.type==="setTrump")return needsTrump(g)&&SUITS.some(s=>s.id===action.suit)?updateRound(g,r=>({...r,trumpSuit:action.suit})):g;
+  if(needsTrump(g))return g;
+  if(action.type==="draftBid"&&r.phase==="bidding"&&allowed(action.id,action.value,pids))return updateRound(g,r=>({...r,bids:{...r.bids,[action.id]:action.value}}));
+  if(action.type==="draftTrick"&&r.phase==="tricks"&&allowed(action.id,action.value,tids))return updateRound(g,r=>({...r,actualTricks:{...r.actualTricks,[action.id]:action.value}}));
+  if(action.type==="lockBids"&&r.phase==="bidding"){
+    const bids=Object.fromEntries(pids.map(id=>[id,r.bids[id]??0]));
+    if(!validCounts(bids,pids,max))return g;
+    const teamBids=Object.fromEntries(g.teams.map(t=>[t.id,t.playerIds.reduce((sum,id)=>sum+bids[id],0)]));
+    return updateRound(g,r=>({...r,bids,teamBids,phase:"tricks"}));
+  }
+  if(action.type==="completeRound"&&r.phase==="tricks"){
+    const actualTricks=Object.fromEntries(tids.map(id=>[id,r.actualTricks[id]??0]));
+    if(!validCounts(actualTricks,tids,max)||sumValues(actualTricks)!==max)return g;
+    const next=updateRound(g,r=>({...r,actualTricks,phase:"complete"}));
+    return {...next,rounds:recalcAllRounds(next.rounds,g.teams)};
+  }
+  if(action.type==="editBids"&&r.phase==="tricks")return updateRound(g,r=>({...r,phase:"bidding"})); // preserve all entered numbers
+  if(action.type==="nextRound"&&r.phase==="complete"&&g.currentRound<13)return {...g,currentRound:g.currentRound+1};
+  if(action.type==="undo"&&r.phase==="bidding"&&g.currentRound>1){
+    const rounds=[...g.rounds],i=g.currentRound-1;
+    rounds[i-1]=makeRound(g.currentRound-1);rounds[i]=makeRound(g.currentRound);
+    return {...g,currentRound:g.currentRound-1,rounds};
+  }
+  if(action.type==="editRound"){
+    const i=action.roundNumber-1,old=g.rounds[i];if(old?.phase!=="complete")return g;
+    const cap=cardsDealt(action.roundNumber,g.config),bids=action.bids,actualTricks=action.tricks;
+    if(!validCounts(bids,pids,cap)||!validCounts(actualTricks,tids,cap)||sumValues(actualTricks)!==cap)return g;
+    const teamBids=Object.fromEntries(g.teams.map(t=>[t.id,t.playerIds.reduce((sum,id)=>sum+bids[id],0)]));
+    const rounds=[...g.rounds];rounds[i]={...old,bids:{...bids},teamBids,actualTricks:{...actualTricks}};
+    return {...g,rounds:recalcAllRounds(rounds,g.teams)};
+  }
+  return g;
 }
 
-function Btn({ label, onClick, variant = "primary", disabled = false, small = false }) {
-  const base = {
-    width: "100%", fontFamily: "system-ui", fontWeight: 600, borderRadius: 12,
-    padding: small ? "10px 16px" : "15px 20px", border: "none", cursor: disabled ? "default" : "pointer",
-    fontSize: small ? 13 : 16, letterSpacing: -0.2, transition: "opacity 0.15s",
-    opacity: disabled ? 0.38 : 1,
+// ─── PRIMITIVES ───────────────────────────────────────────────────────────────
+function Rule({style}){return <div style={{height:"1px",background:DS.color.border,width:"100%",...style}}/>;}
+function EyeBrow({children,color=DS.color.textMuted,style}){return <div style={{fontFamily:DS.font.sans,fontSize:11,fontWeight:500,letterSpacing:"0.18em",textTransform:"uppercase",color,...style}}>{children}</div>;}
+function Display({children,size=48,weight=400,italic=false,color=DS.color.text,style}){return <div style={{fontFamily:DS.font.serif,fontSize:size,fontWeight:weight,fontStyle:italic?"italic":"normal",color,letterSpacing:"0.01em",lineHeight:1.05,...style}}>{children}</div>;}
+function UI({children,size=14,weight=400,color=DS.color.textSecondary,style}){return <div style={{fontFamily:DS.font.sans,fontSize:size,fontWeight:weight,color,lineHeight:1.5,...style}}>{children}</div>;}
+
+function AnimatedNumber({value,size=20,color}){
+  const [delta,setDelta]=useState(null);const [show,setShow]=useState(false);const prev=useRef(value);
+  useEffect(()=>{const diff=value-prev.current;if(diff!==0&&prev.current!==0){setDelta(diff);setShow(true);setTimeout(()=>setShow(false),1600);}prev.current=value;},[value]);
+  const fmt=n=>n>0?`+${n}`:n<0?`−${Math.abs(n)}`:"0";
+  const dc=color||(value>0?DS.color.positive:value<0?DS.color.negative:DS.color.textSecondary);
+  return <div style={{position:"relative",display:"inline-block"}}>{show&&delta!==null&&<span style={{position:"absolute",top:-14,left:"50%",transform:"translateX(-50%)",fontSize:10,fontFamily:DS.font.sans,fontWeight:500,color:delta>0?DS.color.positive:DS.color.negative,whiteSpace:"nowrap"}}>{fmt(delta)}</span>}<span style={{fontFamily:DS.font.sans,fontSize:size,fontWeight:300,color:dc,letterSpacing:"-0.02em"}}>{value<0?`−${Math.abs(value)}`:value}</span></div>;
+}
+
+function Stepper({value,onChange,min=0,max=13}){
+  const btn=(label,action,disabled)=><button type="button" disabled={disabled} aria-label={label==="+"?"Increase":"Decrease"} onClick={action} style={{width:44,height:44,background:disabled?"transparent":DS.color.bgSecondary,border:`1px solid ${disabled?DS.color.borderSubtle:DS.color.border}`,color:disabled?DS.color.textMuted:DS.color.text,fontFamily:DS.font.sans,fontSize:20,fontWeight:400,cursor:disabled?"default":"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:`all ${DS.motion.fast}`,flexShrink:0,borderRadius:0,WebkitTapHighlightColor:"transparent"}}>{label}</button>;
+  return <div style={{display:"flex",alignItems:"center",gap:10}}>{btn("−",()=>onChange(value-1),value<=min)}<span style={{fontFamily:DS.font.sans,fontSize:26,fontWeight:500,color:DS.color.text,minWidth:36,textAlign:"center",letterSpacing:"-0.02em"}}>{value}</span>{btn("+",()=>onChange(value+1),value>=max)}</div>;
+}
+
+function Btn({label,onClick,variant="primary",disabled=false}){
+  const [hover,setHover]=useState(false);
+  const base={fontFamily:DS.font.sans,fontWeight:500,cursor:disabled?"default":"pointer",fontSize:12,letterSpacing:"0.2em",textTransform:"uppercase",padding:"17px 28px",width:"100%",transition:`all ${DS.motion.normal}`,opacity:disabled?0.3:1,borderRadius:0,WebkitTapHighlightColor:"transparent",minHeight:58};
+  const variants={
+    primary:{background:hover&&!disabled?DS.color.gold:"rgba(199,165,106,0.08)",border:`1px solid ${DS.color.gold}`,color:hover&&!disabled?DS.color.bg:DS.color.gold},
+    secondary:{background:hover&&!disabled?"rgba(255,255,255,0.04)":"transparent",border:`1px solid ${DS.color.border}`,color:hover&&!disabled?DS.color.text:DS.color.textSecondary},
+    ghost:{background:"transparent",border:"none",color:hover&&!disabled?DS.color.textSecondary:DS.color.textMuted,width:"auto",padding:"12px 0",minHeight:"auto"},
   };
-  const styles = {
-    primary: { ...base, background: C.accent, color: C.white },
-    secondary: { ...base, background: "transparent", border: `1px solid ${C.border}`, color: C.textPrimary },
-    ghost: { ...base, background: "transparent", color: C.textSecondary, width: "auto", padding: "10px 16px" },
-    danger: { ...base, background: "transparent", border: `1px solid ${C.accent}`, color: C.accentText },
-  };
-  return <button onClick={disabled ? undefined : onClick} style={styles[variant] || styles.primary}>{label}</button>;
+  return <button type="button" disabled={disabled} onClick={onClick} onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} style={{...base,...variants[variant]}}>{label}</button>;
 }
 
-function Label({ children, color = C.textTertiary }) {
-  return <div style={{ fontFamily: "system-ui", fontSize: 9, fontWeight: 600,
-    letterSpacing: 2, textTransform: "uppercase", color, marginBottom: 4 }}>{children}</div>;
+function FadeIn({children,delay=0,style}){
+  const [v,setV]=useState(false);
+  useEffect(()=>{const t=setTimeout(()=>setV(true),delay);return()=>clearTimeout(t);},[delay]);
+  return <div style={{opacity:v?1:0,transform:v?"translateY(0)":"translateY(8px)",transition:`opacity ${DS.motion.slow},transform ${DS.motion.slow}`,...style}}>{children}</div>;
 }
 
-function Modal({ visible, onClose, title, children }) {
-  if (!visible) return null;
+function Sheet({visible,onClose,title,children}){
+  if(!visible)return null;
+  return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center",backdropFilter:"blur(2px)"}} onClick={onClose}><div style={{background:DS.color.bgSecondary,width:"100%",maxWidth:480,maxHeight:"88vh",overflowY:"auto",borderTop:`1px solid ${DS.color.border}`,padding:"0 28px 48px"}} onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",padding:"16px 0 24px"}}><div style={{width:32,height:1,background:DS.color.border}}/></div>{title&&<><Display size={22} weight={400} style={{marginBottom:8}}>{title}</Display><Rule style={{marginBottom:24}}/></>}{children}</div></div>;
+}
+
+function PrecisionBar({entered,required}){
+  const pct=Math.min(entered/Math.max(required,1),1);
+  const over=entered>required,valid=entered===required;
+  const color=over?DS.color.negative:valid?DS.color.positive:DS.color.border;
+  const msg=valid?`${entered} of ${required}  ·  All tricks recorded`:over?`${entered} of ${required}  ·  Reduce by ${entered-required}`:`${entered} of ${required}  ·  ${required-entered} remaining`;
+  return <div style={{margin:"16px 0"}}><div style={{height:2,background:DS.color.borderSubtle,width:"100%",position:"relative",borderRadius:1}}><div style={{position:"absolute",left:0,top:0,height:"100%",width:`${pct*100}%`,background:color,transition:`width ${DS.motion.normal},background ${DS.motion.fast}`,borderRadius:1}}/></div><div style={{marginTop:8,fontFamily:DS.font.sans,fontSize:12,fontWeight:500,letterSpacing:"0.08em",color:valid?DS.color.positive:over?DS.color.negative:DS.color.textSecondary,textAlign:"center"}}>{msg}</div></div>;
+}
+
+// ─── TRUMP SELECTOR (Round 13, 4-player only) ─────────────────────────────────
+function TrumpSelector({dealerName, onSelect}){
+  const [selected, setSelected] = useState(null);
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", zIndex: 100,
-      display: "flex", alignItems: "flex-end", justifyContent: "center" }}
-      onClick={onClose}>
-      <div style={{ background: C.surface, borderRadius: "20px 20px 0 0", width: "100%",
-        maxWidth: 480, maxHeight: "85vh", overflowY: "auto",
-        border: `1px solid ${C.border}`, borderBottom: "none", padding: "0 20px 40px" }}
-        onClick={e => e.stopPropagation()}>
-        <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 16px" }}>
-          <div style={{ width: 40, height: 4, background: C.border, borderRadius: 2 }} />
-        </div>
-        {title && <div style={{ fontFamily: "system-ui", fontSize: 18, fontWeight: 700,
-          color: C.textPrimary, letterSpacing: -0.3, marginBottom: 16 }}>{title}</div>}
-        {children}
-      </div>
-    </div>
-  );
-}
-
-// ─── TEAM CARD ────────────────────────────────────────────────────────────────
-function TeamCard({ team, players, roundNum, phase, bids, tricks, onBidChange, onTricksChange, runningTotal }) {
-  const isA = team.scheme === "A";
-  const accent = isA ? C.teamAText : C.teamBText;
-  const bg = isA ? C.teamA : C.teamB;
-  const borderCol = isA ? C.teamABorder : C.teamBBorder;
-  const teamPlayers = players.filter(p => team.playerIds.includes(p.id));
-  const teamBid = teamPlayers.reduce((s, p) => s + (bids[p.id] ?? 0), 0);
-  const teamTricks = tricks[team.id] ?? 0;
-  const roundScore = phase === "complete" ? calcRoundScore(teamBid, teamTricks) : null;
-  const scoreColor = roundScore === null ? C.textTertiary : roundScore >= 0 ? C.positive : C.negative;
-  const totalColor = runningTotal > 0 ? C.positive : runningTotal < 0 ? C.negative : C.textSecondary;
-
-  return (
-    <div style={{ background: bg, borderRadius: 14, border: `1px solid ${borderCol}`, overflow: "hidden", marginBottom: 10 }}>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", padding: "10px 14px 10px 0" }}>
-        <div style={{ width: 3, background: accent, alignSelf: "stretch", marginRight: 12, borderRadius: 2, minHeight: 36 }} />
-        <span style={{ flex: 1, fontFamily: "system-ui", fontSize: 10, fontWeight: 600,
-          letterSpacing: 2, textTransform: "uppercase", color: accent }}>{team.name}</span>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontFamily: "system-ui", fontSize: 9, letterSpacing: 1.5,
-            textTransform: "uppercase", color: C.textTertiary, marginBottom: 2 }}>Total</div>
-          <AnimatedNumber value={runningTotal} color={totalColor} size={22} />
-        </div>
-      </div>
-
-      <div style={{ height: 1, background: `${accent}22` }} />
-
-      {/* Player rows */}
-      <div style={{ padding: "6px 14px" }}>
-        {teamPlayers.map(player => (
-          <div key={player.id} style={{ display: "flex", alignItems: "center",
-            justifyContent: "space-between", minHeight: 52 }}>
-            <span style={{ fontFamily: "system-ui", fontSize: 15, color: C.textPrimary, flex: 1 }}>
-              {player.name}
-            </span>
-            {phase === "bidding" ? (
-              <Stepper value={bids[player.id] ?? 0} onChange={val => onBidChange(player.id, val)} min={0} max={roundNum} />
-            ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ fontFamily: "system-ui", fontSize: 10, letterSpacing: 1.5,
-                  textTransform: "uppercase", color: C.textTertiary }}>Bid</span>
-                <span style={{ fontFamily: "system-ui", fontSize: 18, fontWeight: 700, color: accent }}>
-                  {bids[player.id] ?? 0}
-                </span>
+    <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"40px 28px"}}>
+      <FadeIn>
+        <EyeBrow color={DS.color.gold} style={{textAlign:"center",marginBottom:16}}>Round XIII</EyeBrow>
+        <Display size={26} weight={400} style={{textAlign:"center",marginBottom:8}}>Choose Trump</Display>
+        <UI color={DS.color.textMuted} style={{textAlign:"center",marginBottom:40}}>
+          {dealerName} — select the dominant suit for the final round.
+        </UI>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:40}}>
+          {SUITS.map(suit=>{
+            const isSelected=selected===suit.id;
+            return (
+              <div key={suit.id} onClick={()=>setSelected(suit.id)}
+                style={{padding:"20px 16px",textAlign:"center",cursor:"pointer",
+                  border:`1px solid ${isSelected?DS.color.gold:DS.color.border}`,
+                  background:isSelected?"rgba(201,162,78,0.08)":"transparent",
+                  transition:`all ${DS.motion.normal}`}}>
+                <Sigil which={suit.sigil} size={28} color={suit.ink} style={{margin:"0 auto 10px"}}/>
+                <div style={{fontFamily:DS.font.serif,fontSize:15,letterSpacing:"0.04em",
+                  color:isSelected?DS.color.text:suit.ink}}>{suit.label}</div>
+                <div style={{fontFamily:DS.font.sans,fontSize:9,letterSpacing:"0.1em",textTransform:"uppercase",
+                  color:DS.color.textMuted,marginTop:3}}>{suit.pillar}</div>
               </div>
-            )}
+            );
+          })}
+        </div>
+        <Btn label="Confirm Trump" onClick={()=>selected&&onSelect(selected)} disabled={!selected}/>
+      </FadeIn>
+    </div>
+  );
+}
+
+// ─── TEAM CARD (generalized: 1-4 players per team) ────────────────────────────
+function TeamCard({team,players,cardsThisRound,phase,bids,tricks,onBidChange,onTricksChange,runningTotal,teamIndex}){
+  const meta=TEAM_COLORS[teamIndex%TEAM_COLORS.length];
+  const teamPlayers=players.filter(p=>team.playerIds.includes(p.id));
+  const teamBid=teamPlayers.reduce((s,p)=>s+(bids[p.id]??0),0);
+  const teamTricks=tricks[team.id]??0;
+  const roundScore=phase==="complete"?calcRoundScore(teamBid,teamTricks):null;
+  const scoreColor=roundScore===null?DS.color.textMuted:roundScore>=0?DS.color.positive:DS.color.negative;
+  const totalColor=runningTotal>0?DS.color.positive:runningTotal<0?DS.color.negative:DS.color.textSecondary;
+  return (
+    <div style={{background:DS.color.card,border:`1px solid ${DS.color.border}`,marginBottom:10}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"14px 18px 12px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <Sigil which={meta.sigil} size={16} color={meta.color}/>
+          <div>
+            <EyeBrow color={meta.color} style={{marginBottom:2}}>{team.name}</EyeBrow>
+            <div style={{fontFamily:DS.font.serif,fontSize:13,fontWeight:400,color:DS.color.textSecondary,letterSpacing:"0.02em"}}>{teamPlayers.map(p=>p.name).join("  ·  ")}</div>
+          </div>
+        </div>
+        <div style={{textAlign:"right"}}>
+          <EyeBrow style={{marginBottom:2}}>Total</EyeBrow>
+          <AnimatedNumber value={runningTotal} size={22} color={totalColor}/>
+        </div>
+      </div>
+      <Rule/>
+      <div style={{padding:"2px 18px"}}>
+        {teamPlayers.map((player,i)=>(
+          <div key={player.id}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",minHeight:52}}>
+              <div style={{fontFamily:DS.font.sans,fontSize:15,fontWeight:400,color:DS.color.text}}>{player.name}</div>
+              {phase==="bidding"?(
+                <Stepper value={bids[player.id]??0} onChange={val=>onBidChange(player.id,val)} min={0} max={cardsThisRound}/>
+              ):(
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <EyeBrow>Bid</EyeBrow>
+                  <span style={{fontFamily:DS.font.sans,fontSize:19,fontWeight:400,color:meta.color}}>{bids[player.id]??0}</span>
+                </div>
+              )}
+            </div>
+            {i<teamPlayers.length-1&&<Rule/>}
           </div>
         ))}
       </div>
-
-      <div style={{ height: 1, background: `${accent}22` }} />
-
-      {/* Bottom stats */}
-      <div style={{ display: "flex", padding: "10px 14px", gap: 8 }}>
-        <div style={{ flex: 1, textAlign: "center" }}>
-          <Label>Contract</Label>
-          <span style={{ fontFamily: "system-ui", fontSize: 24, fontWeight: 700, color: accent, letterSpacing: -1 }}>
-            {teamBid}
-          </span>
-        </div>
-        <div style={{ flex: 1, textAlign: "center" }}>
-          <Label>Tricks</Label>
-          {phase === "tricks" ? (
-            <Stepper value={tricks[team.id] ?? 0} onChange={val => onTricksChange(team.id, val)} min={0} max={roundNum} />
-          ) : phase === "complete" ? (
-            <span style={{ fontFamily: "system-ui", fontSize: 24, fontWeight: 700, color: C.textPrimary, letterSpacing: -1 }}>
-              {teamTricks}
-            </span>
-          ) : (
-            <span style={{ fontFamily: "system-ui", fontSize: 24, color: C.textDisabled }}>—</span>
-          )}
-        </div>
-        <div style={{ flex: 1, textAlign: "center", borderLeft: `1px solid ${C.border}` }}>
-          <Label>Round</Label>
-          {roundScore !== null ? (
-            <span style={{ fontFamily: "system-ui", fontSize: 24, fontWeight: 700, color: scoreColor, letterSpacing: -1 }}>
-              {roundScore >= 0 ? `+${roundScore}` : `−${Math.abs(roundScore)}`}
-            </span>
-          ) : (
-            <span style={{ fontFamily: "system-ui", fontSize: 24, color: C.textDisabled }}>—</span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── VALIDATION BAR ───────────────────────────────────────────────────────────
-function ValidationBar({ entered, required }) {
-  const pct = Math.min(entered / Math.max(required, 1), 1);
-  const isOver = entered > required;
-  const isValid = entered === required;
-  const fillColor = isOver ? C.accent : isValid ? C.positive : C.textTertiary;
-  const msg = isValid ? `✓ All ${required} tricks accounted for`
-    : isOver ? `Too many — reduce by ${entered - required}`
-    : `${entered} of ${required} — ${required - entered} remaining`;
-  return (
-    <div style={{ margin: "4px 0 8px" }}>
-      <div style={{ height: 2, background: C.border, borderRadius: 2, overflow: "hidden", marginBottom: 6 }}>
-        <div style={{ height: "100%", width: `${pct * 100}%`, background: fillColor,
-          borderRadius: 2, transition: "width 0.2s ease, background 0.15s" }} />
-      </div>
-      <div style={{ textAlign: "center", fontFamily: "system-ui", fontSize: 11, letterSpacing: 0.5,
-        color: isValid ? C.positive : isOver ? C.accentText : C.textSecondary }}>
-        {msg}
-      </div>
-    </div>
-  );
-}
-
-// ─── SCREEN: HOME ─────────────────────────────────────────────────────────────
-function HomeScreen({ onNewGame, onContinue, hasSaved }) {
-  return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column",
-      alignItems: "center", justifyContent: "center", padding: "40px 28px" }}>
-      <div style={{ width: "100%", maxWidth: 400 }}>
-        {/* Logo */}
-        <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 8 }}>
-          <div style={{ flex: 1, height: 1, background: C.accent }} />
-          <span style={{ fontFamily: "system-ui", fontSize: 40, fontWeight: 800,
-            letterSpacing: 10, color: C.textPrimary }}>DEUCE</span>
-          <div style={{ flex: 1, height: 1, background: C.accent }} />
-        </div>
-        <div style={{ textAlign: "center", fontFamily: "system-ui", fontSize: 10,
-          letterSpacing: 5, textTransform: "uppercase", color: C.textTertiary, marginBottom: 64 }}>
-          The Master Key
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <Btn label="New Game" onClick={onNewGame} variant="primary" />
-          {hasSaved && <Btn label="Continue Game" onClick={onContinue} variant="secondary" />}
-          <div style={{ height: 1, background: C.border, margin: "4px 0" }} />
-          <div style={{ textAlign: "center", fontFamily: "system-ui", fontSize: 11,
-            color: C.textTertiary, letterSpacing: 0.3, lineHeight: 1.6 }}>
-            4 players · 2 teams · 13 rounds<br />
-            Score keeps automatically
+      <Rule/>
+      <div style={{display:"flex",padding:"12px 18px"}}>
+        {[
+          {label:"Contract",content:<span style={{fontFamily:DS.font.sans,fontSize:22,fontWeight:400,color:DS.color.text,letterSpacing:"-0.02em"}}>{teamBid}</span>},
+          {label:"Tricks",content:phase==="tricks"?<Stepper value={tricks[team.id]??0} onChange={val=>onTricksChange(team.id,val)} min={0} max={cardsThisRound}/>:<span style={{fontFamily:DS.font.sans,fontSize:22,fontWeight:400,color:phase==="complete"?DS.color.text:DS.color.textMuted,letterSpacing:"-0.02em"}}>{phase==="complete"?teamTricks:"—"}</span>},
+          {label:"Round",content:<span style={{fontFamily:DS.font.sans,fontSize:22,fontWeight:400,color:scoreColor,letterSpacing:"-0.02em"}}>{roundScore===null?"—":roundScore>0?`+${roundScore}`:roundScore<0?`−${Math.abs(roundScore)}`:"0"}</span>},
+        ].map((s,i)=>(
+          <div key={i} style={{flex:1,textAlign:"center",borderLeft:i>0?`1px solid ${DS.color.border}`:"none"}}>
+            <EyeBrow style={{marginBottom:5}}>{s.label}</EyeBrow>
+            {s.content}
           </div>
-        </div>
-
-        <div style={{ textAlign: "center", marginTop: 64, fontFamily: "system-ui",
-          fontSize: 9, letterSpacing: 2, textTransform: "uppercase", color: C.textDisabled }}>
-          DEUCE: The Master Key · Companion App
-        </div>
+        ))}
       </div>
     </div>
   );
 }
 
-// ─── SCREEN: SETUP ────────────────────────────────────────────────────────────
-function SetupScreen({ onStart, onBack }) {
-  const [step, setStep] = useState("players");
-  const [names, setNames] = useState(["", "", "", ""]);
-  const [teamNames, setTeamNames] = useState(["Team Alpha", "Team Bravo"]);
-  const [assignment, setAssignment] = useState([["0", "2"], ["1", "3"]]);
-  const [errors, setErrors] = useState(["", "", "", ""]);
+// ─── SEATING VALIDATION ──────────────────────────────────────────────────────
+function isValidSeating(seats,teams){
+  if(!teams||!teams.length)return true;
+  const n=seats.length;
+  const membership=new Map(teams.flatMap((t,ti)=>(t.slotIndices||[]).map(id=>[String(id),ti])));
+  if(new Set(seats).size!==n||seats.some(id=>!membership.has(String(id))))return false;
+  const oppositePairs=teams.length*2===n&&teams.every(t=>t.slotIndices.length===2);
+  for(let i=0;i<n;i++){
+    const team=membership.get(String(seats[i]));
+    if(oppositePairs){if(membership.get(String(seats[(i+n/2)%n]))!==team)return false;}
+    else if(membership.get(String(seats[(i+1)%n]))===team)return false;
+  }
+  return true;
+}
+function proposedSeatSwap(seats,teams,a,b){
+  const next=[...seats];[next[a],next[b]]=[next[b],next[a]];
+  if(isValidSeating(next,teams))return next;
+  // For opposite-pair variants, swap the corresponding partners as well.
+  if(teams?.length*2===seats.length&&teams.every(t=>t.slotIndices.length===2)){
+    const x=(a+seats.length/2)%seats.length,y=(b+seats.length/2)%seats.length;
+    [next[x],next[y]]=[next[y],next[x]];
+    if(isValidSeating(next,teams))return next;
+  }
+  return null;
+}
 
-  const validateAndNext = () => {
-    const errs = ["", "", "", ""];
-    let ok = true;
-    const seen = [];
-    for (let i = 0; i < 4; i++) {
-      const n = names[i].trim();
-      if (!n) { errs[i] = "Required"; ok = false; }
-      else if (seen.includes(n.toLowerCase())) { errs[i] = "Duplicate name"; ok = false; }
+// ─── SEATING VISUAL ───────────────────────────────────────────────────────────
+// Renders an SVG polygon seating chart for 2-8 players
+function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSeats, onSetDealer}){
+  const cx=160, cy=140, r=96;
+  const svgRef = useRef(null);
+
+  // Seat positions in SVG coordinates
+  const seatPositions = seats.map((_,i)=>{
+    const angle = (2*Math.PI*i/playerCount) - Math.PI/2;
+    return { x: cx + r*Math.cos(angle), y: cy + r*Math.sin(angle) };
+  });
+
+  const [draggingSeat, setDraggingSeat] = useState(null);
+  const [overSeat, setOverSeat] = useState(null);
+  const [error, setError] = useState(null);
+  // Track whether the pointer moved enough to count as a drag (not a tap)
+  const dragMoved = useRef(false);
+  const touchStartPos = useRef(null);
+
+  const showError = (msg) => {
+    setError(msg);
+    setTimeout(() => setError(null), 2400);
+  };
+
+  // Convert a client coordinate to the nearest seat index (within hit radius)
+  const getSeatAtClientPos = (clientX, clientY) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    // Scale from client space to SVG viewBox space
+    const scaleX = 320 / rect.width;
+    const scaleY = 280 / rect.height;
+    const svgX = (clientX - rect.left) * scaleX;
+    const svgY = (clientY - rect.top) * scaleY;
+    // Find the closest seat within 36px (SVG units)
+    let closest = null, minDist = 36;
+    seatPositions.forEach((pos, si) => {
+      const dist = Math.sqrt((svgX - pos.x)**2 + (svgY - pos.y)**2);
+      if (dist < minDist) { minDist = dist; closest = si; }
+    });
+    return closest;
+  };
+
+  const attemptSwap = (fromSeat,toSeat) => {
+    if(fromSeat===null||toSeat===null||fromSeat===toSeat)return;
+    if(proposedSeatSwap(seats,teams,fromSeat,toSeat))onSwapSeats(fromSeat,toSeat);
+    else showError("Seating must keep teammates correctly spaced.");
+  };
+
+  // ── Unified pointer handlers (work for both mouse and touch) ──────────────
+
+  const handlePointerDown = (si, clientX, clientY) => {
+    setDraggingSeat(si);
+    setOverSeat(null);
+    dragMoved.current = false;
+    touchStartPos.current = { x: clientX, y: clientY };
+  };
+
+  const handlePointerMove = (clientX, clientY) => {
+    if (draggingSeat === null) return;
+    // Only count as drag if moved more than 8px from start
+    const start = touchStartPos.current;
+    if (start) {
+      const dist = Math.sqrt((clientX-start.x)**2 + (clientY-start.y)**2);
+      if (dist > 8) dragMoved.current = true;
+    }
+    if (!dragMoved.current) return;
+    const target = getSeatAtClientPos(clientX, clientY);
+    setOverSeat(target !== draggingSeat ? target : null);
+  };
+
+  const handlePointerUp = (clientX, clientY) => {
+    if (draggingSeat === null) { return; }
+    if (!dragMoved.current) {
+      // It was a tap — set dealer
+      onSetDealer(draggingSeat);
+    } else {
+      // It was a drag — attempt swap
+      const target = getSeatAtClientPos(clientX, clientY);
+      if (target !== null && target !== draggingSeat) {
+        attemptSwap(draggingSeat, target);
+      }
+    }
+    setDraggingSeat(null);
+    setOverSeat(null);
+    dragMoved.current = false;
+    touchStartPos.current = null;
+  };
+
+  // Partner connection lines
+  const partnerLines = [];
+  if (teams) {
+    teams.forEach((team, ti) => {
+      const meta = TEAM_COLORS[ti % TEAM_COLORS.length];
+      const memberSeats = seats
+        .map((s, si) => ({ s, si }))
+        .filter(({ s }) => (team.slotIndices || []).includes(parseInt(s)));
+      if (memberSeats.length === 2) {
+        const a = seatPositions[memberSeats[0].si], b = seatPositions[memberSeats[1].si];
+        partnerLines.push(<line key={`${ti}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={meta.color} strokeWidth="1" strokeDasharray="4 3" opacity="0.35"/>);
+      } else {
+        for (let i = 0; i < memberSeats.length; i++) {
+          const a = seatPositions[memberSeats[i].si];
+          const b = seatPositions[memberSeats[(i+1) % memberSeats.length].si];
+          partnerLines.push(<line key={`${ti}-${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={meta.color} strokeWidth="1" strokeDasharray="4 3" opacity="0.25"/>);
+        }
+      }
+    });
+  }
+
+  // Name display strategy for SVG seat circles:
+  // 1. Use the FULL name split across two lines if needed
+  // 2. Line 1: first word (or first 9 chars if single long word)
+  // 3. Line 2: remainder (first letter of each subsequent word, or next word if short)
+  // 4. Never append numerals — team color arc already disambiguates visually
+  // 5. Font shrinks for longer first words
+  const getSeatLines = (playerIdx) => {
+    const full = (names[parseInt(playerIdx)]?.trim()) || "?";
+    const words = full.split(" ").filter(Boolean);
+    if (words.length === 1) {
+      // Single word — show on one line, scale font if long
+      return { line1: words[0], line2: null };
+    }
+    // Multi-word — first word on line 1, rest abbreviated on line 2
+    const line1 = words[0];
+    // Line 2: remaining words joined (up to 2 more words, each up to their full length)
+    const rest = words.slice(1).join(" ");
+    const line2 = rest.length <= 8 ? rest : rest.substring(0, 7) + "…";
+    return { line1, line2 };
+  };
+  // Font size for line 1 based on character count
+  const getLine1FontSize = (word) => {
+    if (word.length <= 5) return 10;
+    if (word.length <= 7) return 9;
+    if (word.length <= 9) return 8;
+    return 7;
+  };
+
+  return (
+    <div style={{
+      position:"relative", userSelect:"none", WebkitUserSelect:"none",
+      touchAction: draggingSeat !== null ? "none" : "auto",
+    }}>
+      <svg
+        ref={svgRef}
+        width="320" height="280" viewBox="0 0 320 280"
+        style={{ display:"block", width:"100%", maxWidth:320, height:"auto", margin:"0 auto", touchAction:"none", WebkitTapHighlightColor:"transparent" }}
+        onMouseMove={e => handlePointerMove(e.clientX, e.clientY)}
+        onMouseUp={e => handlePointerUp(e.clientX, e.clientY)}
+        onMouseLeave={() => { setDraggingSeat(null); setOverSeat(null); dragMoved.current=false; }}
+        onTouchMove={e => { e.preventDefault(); const t=e.touches[0]; handlePointerMove(t.clientX, t.clientY); }}
+        onTouchEnd={e => { e.preventDefault(); const t=e.changedTouches[0]; handlePointerUp(t.clientX, t.clientY); }}
+        onTouchCancel={() => { setDraggingSeat(null); setOverSeat(null); dragMoved.current=false; }}
+      >
+        {/* Table */}
+        <circle cx={cx} cy={cy} r={36} fill={DS.color.bgSecondary} stroke={DS.color.border} strokeWidth="1"/>
+        <text x={cx} y={cy+4} textAnchor="middle" fontFamily={DS.font.serif} fontSize="10" fill={DS.color.textMuted} letterSpacing="1">TABLE</text>
+        {/* Partner lines */}
+        {partnerLines}
+        {/* Seats */}
+        {seats.map((playerIdx, si) => {
+          const pos = seatPositions[si];
+          const isDealer = si === dealerSeatIdx;
+          const isOver = overSeat === si;
+          const isDragging = draggingSeat === si;
+          const teamIdx = teams
+            ? teams.findIndex(t => (t.slotIndices||[]).includes(parseInt(playerIdx)))
+            : parseInt(playerIdx);
+          const meta = TEAM_COLORS[Math.max(0, teamIdx) % TEAM_COLORS.length];
+          return (
+            <g key={si}
+              style={{ cursor:"pointer", WebkitTapHighlightColor:"transparent" }}
+              onMouseDown={e => { e.preventDefault(); handlePointerDown(si, e.clientX, e.clientY); }}
+              onTouchStart={e => { e.preventDefault(); const t=e.touches[0]; handlePointerDown(si, t.clientX, t.clientY); }}
+            >
+              {/* Hit area — larger than visible circle for easy tapping */}
+              <circle cx={pos.x} cy={pos.y} r={36} fill="transparent"/>
+              {/* Seat circle */}
+              <circle
+                cx={pos.x} cy={pos.y} r={28}
+                fill={isDealer?"rgba(199,165,106,0.18)":isOver?"rgba(255,255,255,0.08)":DS.color.card}
+                stroke={isDealer?DS.color.gold:isOver?meta.color:DS.color.border}
+                strokeWidth={isDealer?1.5:1}
+                opacity={isDragging?0.3:1}
+              />
+              {/* Dealer indicator dot */}
+              {isDealer && <circle cx={pos.x} cy={pos.y-23} r={4} fill={DS.color.gold}/>}
+              {/* Team color bar — thin arc at top of circle as team indicator */}
+              <path
+                d={`M ${pos.x-14} ${pos.y-26} A 28 28 0 0 1 ${pos.x+14} ${pos.y-26}`}
+                stroke={meta.color} strokeWidth="2.5" fill="none"
+                opacity={isDragging?0.2:0.8}
+              />
+              {/* Player name — two line approach */}
+              {(() => {
+                const { line1, line2 } = getSeatLines(playerIdx);
+                const fs1 = getLine1FontSize(line1);
+                const nameColor = isDragging ? DS.color.textMuted : isDealer ? DS.color.gold : DS.color.text;
+                // Vertical positioning depends on whether we have 2 lines + team name + dealer
+                const hasTeam = teams && teamIdx >= 0;
+                const hasDealer = isDealer;
+                // Calculate y positions to keep everything centered
+                const totalLines = (line2 ? 2 : 1) + (hasTeam ? 1 : 0) + (hasDealer ? 1 : 0);
+                const lineH = 10;
+                const blockH = totalLines * lineH;
+                let y = pos.y - blockH / 2 + 7;
+                return (
+                  <>
+                    <text x={pos.x} y={y} textAnchor="middle"
+                      fontFamily={DS.font.sans} fontSize={fs1}
+                      fontWeight="500" fill={nameColor}>
+                      {line1}
+                    </text>
+                    {line2 && (
+                      <text x={pos.x} y={y + lineH} textAnchor="middle"
+                        fontFamily={DS.font.sans} fontSize="8"
+                        fontWeight="400" fill={nameColor} opacity="0.85">
+                        {line2}
+                      </text>
+                    )}
+                    {hasTeam && (
+                      <text x={pos.x} y={y + (line2 ? lineH*2 : lineH)} textAnchor="middle"
+                        fontFamily={DS.font.sans} fontSize="7"
+                        fill={meta.color} letterSpacing="0.3" opacity="0.9">
+                        {(teams[Math.max(0,teamIdx)]?.name||"").length > 10
+                          ? (teams[Math.max(0,teamIdx)]?.name||"").substring(0,9)+"…"
+                          : (teams[Math.max(0,teamIdx)]?.name||"")}
+                      </text>
+                    )}
+                    {hasDealer && (
+                      <text x={pos.x} y={y + (line2 ? lineH*2 : lineH) + (hasTeam ? lineH : 0)} textAnchor="middle"
+                        fontFamily={DS.font.sans} fontSize="7"
+                        fill={DS.color.gold} letterSpacing="0.5">DEALS</text>
+                    )}
+                  </>
+                );
+              })()}
+            </g>
+          );
+        })}
+      </svg>
+
+      <UI size={11} color={DS.color.textMuted} style={{textAlign:"center",marginTop:6}}>
+        Drag to swap seats · Tap to set first dealer
+      </UI>
+
+      {error && (
+        <div style={{marginTop:10,padding:"8px 16px",border:`1px solid ${DS.color.negative}`,background:"rgba(158,122,122,0.08)",textAlign:"center"}}>
+          <span style={{fontFamily:DS.font.sans,fontSize:11,letterSpacing:"0.08em",color:DS.color.negative}}>{error}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── HOME ─────────────────────────────────────────────────────────────────────
+function HomeScreen({onNewGame,onContinue,hasSaved,finished}){
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"60px 40px"}}>
+      <div style={{width:"100%",maxWidth:360}}>
+        <FadeIn delay={0}>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",marginBottom:64}}>
+            <div style={{display:"flex",gap:18,alignItems:"center",marginBottom:32}}>
+              <Sigil which="I" size={13}/><Sigil which="II" size={13}/><Sigil which="III" size={13}/><Sigil which="IV" size={13}/>
+            </div>
+            <div style={{fontFamily:DS.font.serif,fontSize:46,fontWeight:400,letterSpacing:"0.18em",color:DS.color.text,textAlign:"center",marginBottom:16}}>THE DEUCE</div>
+            <div style={{width:40,height:1,background:DS.color.gold,marginBottom:16}}/>
+            <div style={{fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.22em",textTransform:"uppercase",color:DS.color.textMuted,textAlign:"center"}}>Strategy is Beautiful.</div>
+          </div>
+        </FadeIn>
+        <FadeIn delay={200}>
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            <Btn label="New Game" onClick={onNewGame}/>
+            {hasSaved&&<Btn label={finished?"View Last Results":"Continue Game"} onClick={onContinue} variant="secondary"/>}
+          </div>
+        </FadeIn>
+        <FadeIn delay={400}>
+          <div style={{display:"flex",justifyContent:"center",gap:28,marginTop:48}}>
+            {[["Variants","2 / 3 / 4 / 6 / 8"],["Rounds","Thirteen"],["Scoring","Classic"]].map(([l,v],i)=>(
+              <div key={i} style={{textAlign:"center"}}>
+                <EyeBrow style={{marginBottom:4}}>{l}</EyeBrow>
+                <UI size={11} color={DS.color.textMuted}>{v}</UI>
+              </div>
+            ))}
+          </div>
+        </FadeIn>
+      </div>
+    </div>
+  );
+}
+
+// ─── SETUP ────────────────────────────────────────────────────────────────────
+function SetupScreen({onStart,onBack}){
+  // Step 0: choose player count
+  const [step,setStep]=useState("count");
+  const [playerCount,setPlayerCount]=useState(4);
+  const [sixStructure,setSixStructure]=useState("3teams"); // "3teams"|"2teams"
+  const config=getVariantConfig(playerCount,sixStructure);
+
+  // Step 1: player names
+  const [names,setNames]=useState(Array(8).fill(""));
+  const [errors,setErrors]=useState(Array(8).fill(""));
+
+  // Step 2: teams (for team-based variants)
+  // assignment: array of teams, each team is array of player index strings
+  const buildDefaultAssignment=(cfg)=>{
+    const pCount=cfg.playerCount, tCount=cfg.teamCount, tSize=cfg.teamSize;
+    return Array.from({length:tCount},(_,ti)=>
+      Array.from({length:tSize},(_,si)=>String(ti*tSize+si))
+    );
+  };
+  const [assignment,setAssignment]=useState(()=>buildDefaultAssignment(getVariantConfig(4)));
+  const [teamNames,setTeamNames]=useState(["The First","The Second","The Third"]);
+  const [dragOverSlot,setDragOverSlot]=useState(null);
+  const [dragging,setDragging]=useState(null);
+  const [touchDragPos,setTouchDragPos]=useState(null);
+  const slotRefs=useRef({});
+  const teamRefs=useRef([]);
+  // Refs for synchronous reads during touch (state updates are async — refs are not)
+  const draggingRef=useRef(null);
+  const dragOverSlotRef=useRef(null);
+
+  // Step 3: seating
+  // seats: array of playerIdx strings in clockwise seat order
+  const buildDefaultSeats=(cfg,asgn)=>{
+    if(cfg.individual) return Array.from({length:cfg.playerCount},(_,i)=>String(i));
+    // Interleave teams: T0P0, T1P0, T0P1, T1P1, ... for 2 teams
+    // For 3 teams: T0P0, T1P0, T2P0, T0P1, T1P1, T2P1
+    const seats=[];
+    const maxPerTeam=Math.max(...asgn.map(t=>t.length));
+    for(let si=0;si<maxPerTeam;si++){
+      for(let ti=0;ti<asgn.length;ti++){
+        if(asgn[ti][si]!==undefined&&asgn[ti][si]!==null) seats.push(asgn[ti][si]);
+      }
+    }
+    return seats;
+  };
+  const [seats,setSeats]=useState(()=>buildDefaultSeats(getVariantConfig(4),buildDefaultAssignment(getVariantConfig(4))));
+  const [dealerSeatIdx,setDealerSeatIdx]=useState(0);
+
+  const activeNames=names.slice(0,config.playerCount);
+
+  // Reset assignment/seats when player count changes
+  const applyCount=(count,structure)=>{
+    const cfg=getVariantConfig(count,structure);
+    const asgn=buildDefaultAssignment(cfg);
+    setAssignment(asgn);
+    const defaultSeats=buildDefaultSeats(cfg,asgn);
+    setSeats(defaultSeats);
+    setDealerSeatIdx(0);
+    setSeatingError(null);
+  };
+
+
+  // ── Find slot in assignment grid ──────────────────────────────────────────
+  const findSlot=(playerIdx)=>{
+    for(let ti=0;ti<assignment.length;ti++){
+      for(let si=0;si<assignment[ti].length;si++){
+        if(assignment[ti][si]===playerIdx) return {ti,si};
+      }
+    }
+    return null;
+  };
+
+  // ── Drop player into exact slot ───────────────────────────────────────────
+  const dropIntoSlot=(playerIdx,targetTi,targetSi)=>{
+    const src=findSlot(playerIdx); if(!src) return;
+    if(src.ti===targetTi&&src.si===targetSi) return;
+    const asgn=assignment.map(t=>[...t]);
+    const occupant=asgn[targetTi][targetSi];
+    asgn[targetTi][targetSi]=playerIdx;
+    asgn[src.ti][src.si]=occupant!==undefined?occupant:null;
+    setAssignment(asgn);
+    // Rebuild seats from new assignment — always produces a valid interleaved order
+    const rebuiltSeats = buildDefaultSeats(config,asgn);
+    setSeats(rebuiltSeats);
+  };
+
+  const swapPlayer=(playerIdx)=>{
+    const src=findSlot(playerIdx); if(!src) return;
+    const toTeam=(src.ti+1)%assignment.length;
+    const emptySlot=assignment[toTeam].indexOf(null);
+    const targetSlot=emptySlot!==-1?emptySlot:0;
+    dropIntoSlot(playerIdx,toTeam,targetSlot);
+  };
+
+  // Drag handlers
+  const onDragStart=(e,playerIdx)=>{
+    draggingRef.current=playerIdx;
+    setDragging(playerIdx);
+    e.dataTransfer.effectAllowed="move";
+    e.dataTransfer.setData("text/plain",playerIdx);
+  };
+  const onDragEnd=()=>{draggingRef.current=null;setDragging(null);dragOverSlotRef.current=null;setDragOverSlot(null);};
+  const onDragOverSlot=(e,ti,si)=>{
+    e.preventDefault();e.stopPropagation();
+    dragOverSlotRef.current={ti,si};
+    setDragOverSlot({ti,si});
+  };
+  const onDropSlot=(e,ti,si)=>{
+    e.preventDefault();e.stopPropagation();
+    // Read from ref first (synchronous), fall back to dataTransfer, then state
+    const idx=draggingRef.current||e.dataTransfer.getData("text/plain")||dragging;
+    if(!idx)return;
+    dropIntoSlot(idx,ti,si);
+    draggingRef.current=null;dragOverSlotRef.current=null;
+    setDragging(null);setDragOverSlot(null);
+  };
+  const onDragOverTeam=(e,ti)=>{if(!dragOverSlotRef.current)e.preventDefault();};
+  const onDropTeam=(e,ti)=>{
+    e.preventDefault();
+    const idx=draggingRef.current||e.dataTransfer.getData("text/plain")||dragging;
+    if(!idx)return;
+    const src=findSlot(idx);if(!src)return;
+    const openSlot=assignment[ti].indexOf(null);
+    if(openSlot!==-1)dropIntoSlot(idx,ti,openSlot);
+    draggingRef.current=null;dragOverSlotRef.current=null;
+    setDragging(null);setDragOverSlot(null);
+  };
+  const onTouchStart=(e,playerIdx)=>{
+    // Write to ref immediately — synchronous, never stale
+    draggingRef.current=playerIdx;
+    setDragging(playerIdx);
+    const t=e.touches[0];
+    setTouchDragPos({x:t.clientX,y:t.clientY});
+  };
+  const onTouchMove=(e)=>{
+    if(!draggingRef.current)return;
+    const t=e.touches[0];
+    setTouchDragPos({x:t.clientX,y:t.clientY});
+    let found=null;
+    Object.entries(slotRefs.current).forEach(([key,el])=>{
+      if(!el)return;
+      const rect=el.getBoundingClientRect();
+      if(t.clientX>=rect.left&&t.clientX<=rect.right&&t.clientY>=rect.top&&t.clientY<=rect.bottom){
+        const [ti,si]=key.split('-').map(Number);found={ti,si};
+      }
+    });
+    // Write to ref immediately so onTouchEnd always gets the latest value
+    dragOverSlotRef.current=found;
+    setDragOverSlot(found);
+  };
+  const onTouchEnd=()=>{
+    // Read from refs — always the current value, never one render behind
+    const currentDragging=draggingRef.current;
+    const currentTarget=dragOverSlotRef.current;
+    if(currentDragging&&currentTarget){
+      dropIntoSlot(currentDragging,currentTarget.ti,currentTarget.si);
+    }
+    draggingRef.current=null;dragOverSlotRef.current=null;
+    setDragging(null);setDragOverSlot(null);setTouchDragPos(null);
+  };
+
+  const randomize=()=>{
+    const idxs=Array.from({length:config.playerCount},(_,i)=>String(i));
+    for(let i=idxs.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idxs[i],idxs[j]]=[idxs[j],idxs[i]];}
+    const asgn=Array.from({length:config.teamCount},(_,ti)=>idxs.slice(ti*config.teamSize,(ti+1)*config.teamSize));
+    setAssignment(asgn);
+    setSeats(buildDefaultSeats(config,asgn));
+  };
+
+  // Build teams with slotIndices for seating chart — always fresh via useMemo
+  const teamsWithSlots = useMemo(()=>assignment.map((slots,ti)=>({
+    id:`t${ti}`, name:teamNames[ti]||"",
+    slotIndices:slots.filter(Boolean).map(Number),
+  })),[assignment, teamNames]);
+
+  const [seatingError,setSeatingError]=useState(null);
+  const swapSeats=(a,b)=>{
+    const proposed=proposedSeatSwap(seats,config.individual?null:teamsWithSlots,a,b);
+    if(proposed){setSeats(proposed);setSeatingError(null);}
+    else setSeatingError("Seating must keep teammates correctly spaced.");
+  };
+
+  // Validation
+  const validateNames=()=>{
+    const errs=Array(8).fill("");let ok=true;const seen=[];
+    for(let i=0;i<config.playerCount;i++){
+      const n=names[i].trim();
+      if(!n){errs[i]="Required";ok=false;}
+      else if(seen.includes(n.toLowerCase())){errs[i]="Already used";ok=false;}
       else seen.push(n.toLowerCase());
     }
-    setErrors(errs);
-    if (ok) setStep("teams");
+    setErrors(errs);return ok;
   };
 
-  const swapPlayer = (idx) => {
-    const fromTeam = assignment[0].includes(idx) ? 0 : 1;
-    const toTeam = fromTeam === 0 ? 1 : 0;
-    const newA = [[...assignment[0]], [...assignment[1]]];
-    newA[fromTeam] = newA[fromTeam].filter(i => i !== idx);
-    if (newA[toTeam].length >= 2) {
-      const bumped = newA[toTeam].pop();
-      newA[fromTeam].push(bumped);
-    }
-    newA[toTeam].push(idx);
-    setAssignment(newA);
-  };
+  const allAssigned=()=>assignment.length===config.teamCount&&assignment.every(t=>t.length===config.teamSize&&t.every(x=>typeof x==="string"))&&new Set(assignment.flat()).size===config.playerCount;
 
-  const randomize = () => {
-    const idx = ["0","1","2","3"].sort(() => Math.random() - 0.5);
-    setAssignment([[idx[0], idx[1]], [idx[2], idx[3]]]);
-  };
-
-  const handleStart = () => {
-    const players = names.map((n, i) => ({
-      id: `p${i}`, name: n.trim(),
-      teamId: assignment[0].includes(String(i)) ? "ta" : "tb"
+  // Final start
+  const handleStart=()=>{
+    if(!allAssigned()||!isValidSeating(seats,config.individual?null:teamsWithSlots)){setSeatingError("Check all players and seating before beginning.");return;}
+    const players=activeNames.map((n,i)=>{
+      const teamIdx=assignment.findIndex(t=>t.includes(String(i)));
+      return {id:`p${i}`,name:n.trim(),teamId:`t${teamIdx}`};
+    });
+    const gameTeams=assignment.map((slots,ti)=>({
+      id:`t${ti}`,
+      name:config.individual?players[parseInt(slots[0])].name:(teamNames[ti]?.trim()||`Team ${["Alpha","Bravo","Charlie"][ti]||ti+1}`),
+      playerIds:slots.filter(Boolean).map(i=>players[parseInt(i)].id),
     }));
-    const dealerIdx = Math.floor(Math.random() * 4);
-    onStart(players, [
-      { id: "ta", name: teamNames[0].trim() || "Team Alpha",
-        playerIds: [players[parseInt(assignment[0][0])].id, players[parseInt(assignment[0][1])].id], scheme: "A" },
-      { id: "tb", name: teamNames[1].trim() || "Team Bravo",
-        playerIds: [players[parseInt(assignment[1][0])].id, players[parseInt(assignment[1][1])].id], scheme: "B" },
-    ], dealerIdx);
+    // Build team slotIndices for seating chart reference
+    const seatOrder=seats.map(idx=>players[parseInt(idx)].id);
+    onStart(players,gameTeams,seatOrder,dealerSeatIdx,config);
   };
+
+  const inputStyle=err=>({width:"100%",background:"transparent",borderTop:"none",borderLeft:"none",borderRight:"none",borderBottom:`1px solid ${err?DS.color.negative:DS.color.border}`,color:DS.color.text,fontFamily:DS.font.sans,fontSize:17,fontWeight:300,padding:"12px 0",outline:"none",letterSpacing:"0.02em",boxSizing:"border-box"});
+
+  const NUMERALS_ALL=["I","II","III","IV","V","VI","VII","VIII"];
+  const steps=config.individual?["count","players","seating"]:["count","players","teams","seating"];
+  const stepIdx=steps.indexOf(step);
+
+  const backAction=()=>{
+    const i=steps.indexOf(step);
+    if(i>0)setStep(steps[i-1]);
+    else onBack();
+  };
+
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: "20px 20px 40px" }}>
-      {/* Back + steps */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 28 }}>
-        <button onClick={step === "teams" ? () => setStep("players") : onBack}
-          style={{ background: "none", border: "none", color: C.textTertiary,
-            fontFamily: "system-ui", fontSize: 13, cursor: "pointer", padding: 0 }}>
-          ← Back
-        </button>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <div style={{ width: 8, height: 8, borderRadius: 4, background: step === "players" ? C.accent : C.positive }} />
-          <div style={{ width: 20, height: 1, background: C.border }} />
-          <div style={{ width: 8, height: 8, borderRadius: 4, background: step === "teams" ? C.accent : C.border }} />
+    <div style={{flex:1,overflowY:"auto",padding:"32px 28px 60px"}} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      {dragging&&touchDragPos&&(
+        <div style={{position:"fixed",left:touchDragPos.x-60,top:touchDragPos.y-22,background:DS.color.gold,color:DS.color.bg,fontFamily:DS.font.sans,fontSize:13,fontWeight:500,padding:"8px 16px",pointerEvents:"none",zIndex:999,letterSpacing:"0.05em",opacity:0.92,boxShadow:"0 4px 20px rgba(0,0,0,0.5)"}}>
+          {names[parseInt(dragging)]}
+        </div>
+      )}
+
+      {/* Nav */}
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:36}}>
+        <button onClick={backAction} style={{background:"none",border:"none",color:DS.color.textMuted,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:0}}>← Back</button>
+        <div style={{display:"flex",gap:6,alignItems:"center"}}>
+          {steps.map((s,i)=>(
+            <div key={s} style={{display:"flex",alignItems:"center",gap:6}}>
+              <div style={{width:6,height:6,borderRadius:"50%",background:i<stepIdx?DS.color.positive:i===stepIdx?DS.color.gold:DS.color.border,transition:`background ${DS.motion.normal}`}}/>
+              {i<steps.length-1&&<div style={{width:16,height:1,background:i<stepIdx?DS.color.positive:DS.color.border}}/>}
+            </div>
+          ))}
         </div>
       </div>
 
-      {step === "players" ? (
-        <>
-          <div style={{ fontFamily: "system-ui", fontSize: 26, fontWeight: 700,
-            color: C.textPrimary, letterSpacing: -0.5, marginBottom: 6 }}>Players</div>
-          <div style={{ fontFamily: "system-ui", fontSize: 14, color: C.textSecondary, marginBottom: 24 }}>
-            Enter the name of each person playing.
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 28 }}>
-            {names.map((n, i) => (
-              <div key={i}>
-                <Label>Player {i + 1}</Label>
-                <input value={n} onChange={e => { const u = [...names]; u[i] = e.target.value; setNames(u); const errs = [...errors]; errs[i] = ""; setErrors(errs); }}
-                  placeholder={`Player ${i + 1}`}
-                  style={{ width: "100%", background: C.surface, border: `1px solid ${errors[i] ? C.accent : C.border}`,
-                    borderRadius: 10, padding: "13px 14px", color: C.textPrimary,
-                    fontFamily: "system-ui", fontSize: 16, boxSizing: "border-box", outline: "none" }} />
-                {errors[i] && <div style={{ fontFamily: "system-ui", fontSize: 11, color: C.accentText, marginTop: 4 }}>{errors[i]}</div>}
-              </div>
-            ))}
-          </div>
-          <Btn label="Assign Teams →" onClick={validateAndNext} />
-        </>
-      ) : (
-        <>
-          <div style={{ fontFamily: "system-ui", fontSize: 26, fontWeight: 700,
-            color: C.textPrimary, letterSpacing: -0.5, marginBottom: 6 }}>Teams</div>
-          <div style={{ fontFamily: "system-ui", fontSize: 14, color: C.textSecondary, marginBottom: 16 }}>
-            Tap any player to move them to the other team.
-          </div>
-
-          <button onClick={randomize} style={{ background: C.surfaceRaised, border: `1px solid ${C.border}`,
-            borderRadius: 8, padding: "8px 14px", color: C.textSecondary, fontFamily: "system-ui",
-            fontSize: 12, cursor: "pointer", marginBottom: 16 }}>
-            🔀 Randomize
-          </button>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 28 }}>
-            {[0, 1].map(ti => (
-              <div key={ti} style={{ background: ti === 0 ? C.teamA : C.teamB,
-                border: `1px solid ${ti === 0 ? C.teamABorder : C.teamBBorder}`,
-                borderRadius: 14, padding: 16 }}>
-                <input value={teamNames[ti]}
-                  onChange={e => { const u = [...teamNames]; u[ti] = e.target.value; setTeamNames(u); }}
-                  style={{ background: "transparent", border: "none",
-                    borderBottom: `1px solid ${ti === 0 ? C.teamABorder : C.teamBBorder}`,
-                    color: ti === 0 ? C.teamAText : C.teamBText, fontFamily: "system-ui",
-                    fontSize: 16, fontWeight: 700, outline: "none", width: "100%",
-                    paddingBottom: 8, marginBottom: 12, letterSpacing: -0.3 }} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {assignment[ti].map(idx => (
-                    <div key={idx} onClick={() => swapPlayer(idx)}
-                      style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
-                        background: C.surfaceRaised, borderRadius: 10, padding: "12px 14px",
-                        cursor: "pointer", border: `1px solid ${C.border}` }}>
-                      <span style={{ fontFamily: "system-ui", fontSize: 15, color: C.textPrimary }}>
-                        {names[parseInt(idx)]}
-                      </span>
-                      <span style={{ fontFamily: "system-ui", fontSize: 11, color: C.textTertiary }}>
-                        move →
-                      </span>
+      {/* ── STEP 0: Choose player count ── */}
+      {step==="count"&&(
+        <FadeIn>
+          <Display size={28} weight={400} style={{marginBottom:6}}>Variant</Display>
+          <UI color={DS.color.textMuted} style={{marginBottom:32}}>How many players are at the table?</UI>
+          <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:32}}>
+            {[2,3,4,6,8].map(n=>{
+              const cfg=getVariantConfig(n);
+              const isSelected=playerCount===n;
+              const desc={2:"Head-to-Head · Individual",3:"Individual · No teams",4:"2 Partnerships · Base game",6:"3 Partnerships of 2",8:"2 Partnerships of 4"}[n];
+              return (
+                <div key={n} onClick={()=>{setPlayerCount(n);applyCount(n,sixStructure);}}
+                  style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 20px",cursor:"pointer",border:`1px solid ${isSelected?DS.color.gold:DS.color.border}`,background:isSelected?"rgba(199,165,106,0.06)":"transparent",transition:`all ${DS.motion.normal}`}}>
+                  <div style={{display:"flex",alignItems:"center",gap:14}}>
+                    <div style={{width:18,height:18,borderRadius:"50%",border:`1px solid ${isSelected?DS.color.gold:DS.color.border}`,background:isSelected?DS.color.gold:"transparent",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                      {isSelected&&<div style={{width:6,height:6,borderRadius:"50%",background:DS.color.bg}}/>}
                     </div>
-                  ))}
-                  {assignment[ti].length < 2 && (
-                    <div style={{ border: `1px dashed ${C.border}`, borderRadius: 10,
-                      padding: "12px 14px", textAlign: "center" }}>
-                      <span style={{ fontFamily: "system-ui", fontSize: 12, color: C.textDisabled }}>
-                        Tap a player above to add
-                      </span>
+                    <div>
+                      <div style={{fontFamily:DS.font.sans,fontSize:16,fontWeight:400,color:isSelected?DS.color.text:DS.color.textSecondary}}>{n} Players</div>
+                      <div style={{fontFamily:DS.font.sans,fontSize:11,color:DS.color.textMuted,marginTop:2}}>{desc}</div>
                     </div>
-                  )}
+                  </div>
+                  {isSelected&&<span style={{fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",color:DS.color.gold}}>Selected</span>}
                 </div>
+              );
+            })}
+          </div>
+          {playerCount===6&&(
+            <div style={{marginBottom:24}}>
+              <EyeBrow style={{marginBottom:12}}>6-Player Structure</EyeBrow>
+              <div style={{display:"flex",gap:10}}>
+                {[["3teams","3 Partnerships of 2"],["2teams","2 Partnerships of 3"]].map(([val,label])=>(
+                  <div key={val} onClick={()=>{setSixStructure(val);applyCount(6,val);}}
+                    style={{flex:1,padding:"12px 14px",cursor:"pointer",textAlign:"center",border:`1px solid ${sixStructure===val?DS.color.gold:DS.color.border}`,background:sixStructure===val?"rgba(199,165,106,0.06)":"transparent",transition:`all ${DS.motion.normal}`}}>
+                    <div style={{fontFamily:DS.font.sans,fontSize:12,color:sixStructure===val?DS.color.gold:DS.color.textSecondary}}>{label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <Btn label="Enter Players →" onClick={()=>setStep("players")}/>
+        </FadeIn>
+      )}
+
+      {/* ── STEP 1: Player names ── */}
+      {step==="players"&&(
+        <FadeIn>
+          <Display size={28} weight={400} style={{marginBottom:6}}>Players</Display>
+          <UI color={DS.color.textMuted} style={{marginBottom:36}}>Enter the name of each person at the table.</UI>
+          <div style={{display:"flex",flexDirection:"column",gap:24,marginBottom:48}}>
+            {activeNames.map((n,i)=>(
+              <div key={i}>
+                <EyeBrow style={{marginBottom:8}}>Player {NUMERALS_ALL[i]}</EyeBrow>
+                <input value={n} onChange={e=>{const u=[...names];u[i]=e.target.value;setNames(u);const er=[...errors];er[i]="";setErrors(er);}} placeholder="Enter name" style={inputStyle(!!errors[i])}/>
+                {errors[i]&&<div style={{fontFamily:DS.font.sans,fontSize:10,color:DS.color.negative,letterSpacing:"0.05em",marginTop:6}}>{errors[i]}</div>}
               </div>
             ))}
           </div>
-          <Btn label="Start Game" onClick={handleStart}
-            disabled={assignment[0].length !== 2 || assignment[1].length !== 2} />
-        </>
+          <Btn label={config.individual?"Choose Seating →":"Assign Partnerships →"} onClick={()=>{if(validateNames())setStep(config.individual?"seating":"teams");}}/>
+        </FadeIn>
+      )}
+
+      {/* ── STEP 2: Teams (team-based variants only) ── */}
+      {step==="teams"&&!config.individual&&(
+        <FadeIn>
+          <Display size={28} weight={400} style={{marginBottom:6}}>Partnerships</Display>
+          <UI color={DS.color.textMuted} style={{marginBottom:8}}>Drag players between partnerships, or tap to move.</UI>
+          <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
+            <button onClick={randomize} style={{background:"none",border:`1px solid ${DS.color.border}`,color:DS.color.textMuted,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.12em",textTransform:"uppercase",cursor:"pointer",padding:"5px 12px",borderRadius:999}}>Randomize</button>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:12,marginBottom:40}}>
+            {assignment.map((slots,ti)=>{
+              const meta=TEAM_COLORS[ti%TEAM_COLORS.length];
+              return (
+                <div key={ti} ref={el=>teamRefs.current[ti]=el}
+                  onDragOver={e=>onDragOverTeam(e,ti)} onDrop={e=>onDropTeam(e,ti)}
+                  style={{border:`1px solid ${DS.color.border}`}}>
+                  {/* Team name */}
+                  <div style={{padding:"10px 16px",borderBottom:`1px solid ${DS.color.border}`,display:"flex",alignItems:"center",gap:10,background:"rgba(255,255,255,0.02)"}}>
+                    <Sigil which={meta.sigil} size={13} color={meta.color}/>
+                    <div style={{flex:1}}>
+                      <div style={{fontFamily:DS.font.sans,fontSize:9,fontWeight:500,letterSpacing:"0.2em",textTransform:"uppercase",color:DS.color.textMuted,marginBottom:3}}>Team Name — Tap to Edit</div>
+                      <input value={teamNames[ti]||""} onChange={e=>{const u=[...teamNames];u[ti]=e.target.value;setTeamNames(u);}} style={{background:"transparent",border:"none",outline:"none",fontFamily:DS.font.serif,fontSize:17,fontWeight:400,color:meta.color,letterSpacing:"0.03em",width:"100%",caretColor:DS.color.gold}}/>
+                    </div>
+                    <div style={{fontFamily:DS.font.sans,fontSize:10,color:DS.color.textMuted,border:`1px solid ${DS.color.border}`,padding:"3px 8px",borderRadius:4}}>Edit</div>
+                  </div>
+                  {/* Slots */}
+                  {slots.map((playerIdx,si)=>{
+                    const isSlotOver=dragOverSlot?.ti===ti&&dragOverSlot?.si===si;
+                    const isDraggingThis=playerIdx&&dragging===playerIdx;
+                    const isEmpty=!playerIdx;
+                    return (
+                      <div key={si} ref={el=>slotRefs.current[`${ti}-${si}`]=el}
+                        onDragOver={e=>onDragOverSlot(e,ti,si)} onDrop={e=>onDropSlot(e,ti,si)}
+                        style={{borderBottom:si<slots.length-1?`1px solid ${DS.color.borderSubtle}`:"none",background:isSlotOver?`${meta.color}12`:"transparent",transition:`background ${DS.motion.fast}`,minHeight:50}}>
+                        {isEmpty?(
+                          <div style={{padding:"14px 16px",fontFamily:DS.font.sans,fontSize:12,color:isSlotOver?meta.color:DS.color.textMuted,textAlign:"center",transition:`color ${DS.motion.fast}`}}>
+                            {isSlotOver?"↓ Drop here":`Slot ${si+1} — drag or tap a player`}
+                          </div>
+                        ):(
+                          <div draggable onDragStart={e=>onDragStart(e,playerIdx)} onDragEnd={onDragEnd} onTouchStart={e=>onTouchStart(e,playerIdx)}
+                            onClick={()=>!dragging&&swapPlayer(playerIdx)}
+                            style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px",cursor:"grab",opacity:isDraggingThis?0.3:1,transition:`opacity ${DS.motion.fast}`,userSelect:"none",WebkitUserSelect:"none"}}>
+                            <div style={{display:"flex",alignItems:"center",gap:10}}>
+                              <div style={{display:"flex",flexDirection:"column",gap:3,opacity:0.3}}>
+                                <div style={{width:12,height:1,background:DS.color.textSecondary}}/><div style={{width:12,height:1,background:DS.color.textSecondary}}/><div style={{width:12,height:1,background:DS.color.textSecondary}}/>
+                              </div>
+                              <span style={{fontFamily:DS.font.sans,fontSize:14,color:isSlotOver?meta.color:DS.color.text}}>{names[parseInt(playerIdx)]}</span>
+                            </div>
+                            <span style={{fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.12em",textTransform:"uppercase",color:DS.color.textMuted}}>{isDraggingThis?"moving…":"drag or tap"}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+          <Btn label="Choose Seating →" onClick={()=>{if(allAssigned())setStep("seating");}} disabled={!allAssigned()}/>
+        </FadeIn>
+      )}
+
+      {/* ── STEP 3: Seating & Dealer ── */}
+      {step==="seating"&&(
+        <FadeIn>
+          <Display size={28} weight={400} style={{marginBottom:6}}>Seating & Dealer</Display>
+          <UI color={DS.color.textMuted} style={{marginBottom:24}}>
+            Drag seats to match your table. Tap any seat to mark them as first dealer. {config.teamSize===2?"Partners move together when needed to stay opposite.":!config.individual?"Keep teams alternating.":""}
+          </UI>
+          <SeatingChart
+            playerCount={config.playerCount}
+            seats={seats}
+            teams={config.individual?null:teamsWithSlots}
+            names={names}
+            dealerSeatIdx={dealerSeatIdx}
+            onSwapSeats={swapSeats}
+            onSetDealer={setDealerSeatIdx}
+          />
+          {seatingError&&(
+            <div style={{margin:"8px 0 0",padding:"8px 16px",border:`1px solid ${DS.color.negative}`,background:"rgba(158,122,122,0.08)",textAlign:"center"}}>
+              <span style={{fontFamily:DS.font.sans,fontSize:11,letterSpacing:"0.08em",color:DS.color.negative}}>{seatingError}</span>
+            </div>
+          )}
+          <div style={{marginTop:20,marginBottom:32}}>
+            <EyeBrow style={{marginBottom:12}}>Clockwise Order</EyeBrow>
+            <div style={{display:"flex",gap:0,border:`1px solid ${DS.color.border}`,overflowX:"auto"}}>
+              {seats.map((playerIdx,si)=>{
+                const isDealer=si===dealerSeatIdx;
+                const teamIdx=config.individual?parseInt(playerIdx):assignment.findIndex(t=>t.includes(playerIdx));
+                const meta=TEAM_COLORS[Math.max(0,teamIdx)%TEAM_COLORS.length];
+                return (
+                  <div key={si} onClick={()=>setDealerSeatIdx(si)} style={{flex:1,minWidth:56,padding:"8px 4px",textAlign:"center",borderRight:si<seats.length-1?`1px solid ${DS.color.border}`:"none",background:isDealer?"rgba(199,165,106,0.08)":"transparent",cursor:"pointer"}}>
+                    <div style={{display:"flex",justifyContent:"center",marginBottom:3}}><Sigil which={meta.sigil} size={11} color={meta.color}/></div>
+                    <div style={{fontFamily:DS.font.sans,fontSize:9,color:isDealer?DS.color.gold:DS.color.text,fontWeight:isDealer?500:400,lineHeight:1.2,textAlign:"center"}}>
+                  {(()=>{
+                    const n=names[parseInt(playerIdx)]?.trim()||"?";
+                    const words=n.split(" ").filter(Boolean);
+                    if(n.length<=9) return n;
+                    // First name + last initial
+                    if(words.length>1) return words[0]+" "+words[1][0]+".";
+                    // Single long word — truncate
+                    return n.substring(0,8)+"…";
+                  })()}
+                </div>
+                    {isDealer&&<div style={{fontFamily:DS.font.sans,fontSize:8,letterSpacing:"0.1em",textTransform:"uppercase",color:DS.color.gold,marginTop:2}}>First</div>}
+                    {!isDealer&&<div style={{fontFamily:DS.font.sans,fontSize:9,color:DS.color.textMuted,marginTop:1}}>→</div>}
+                  </div>
+                );
+              })}
+            </div>
+            <UI size={11} color={DS.color.textMuted} style={{marginTop:8,textAlign:"center"}}>
+              Tap any name to set them as first dealer.
+            </UI>
+          </div>
+          {!config.individual&&(
+            <div style={{display:"flex",gap:12,marginBottom:24}}>
+              {assignment.map((_,ti)=>{
+                const meta=TEAM_COLORS[ti%TEAM_COLORS.length];
+                return (
+                  <div key={ti} style={{flex:1,display:"flex",alignItems:"center",gap:8,padding:"10px 12px",border:`1px solid ${DS.color.borderSubtle}`}}>
+                    <Sigil which={meta.sigil} size={12} color={meta.color}/>
+                    <div>
+                      <div style={{fontFamily:DS.font.sans,fontSize:9,letterSpacing:"0.15em",textTransform:"uppercase",color:meta.color,marginBottom:2}}>{teamNames[ti]}</div>
+                      <div style={{fontFamily:DS.font.sans,fontSize:11,color:DS.color.textSecondary}}>
+                        {assignment[ti].filter(Boolean).map(i=>names[parseInt(i)]?.trim()).join(" · ")}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <Btn label="Begin" onClick={handleStart}/>
+        </FadeIn>
       )}
     </div>
   );
 }
 
-// ─── SCREEN: GAME ─────────────────────────────────────────────────────────────
-function GameScreen({ gameState, onAction, onShowHistory, onAbandon }) {
-  const { players, teams, currentRound, rounds, initialDealerIdx } = gameState;
-  const roundData = rounds[currentRound - 1];
-  const phase = roundData.phase;
-  const dealer = getDealerForRound(players, initialDealerIdx, currentRound);
+// ─── GAME SCREEN ──────────────────────────────────────────────────────────────
+const NUMERALS=["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII","XIII"];
 
-  const [bids, setBids] = useState(() => {
-    const b = {};
-    players.forEach(p => b[p.id] = roundData.bids[p.id] ?? 0);
-    return b;
-  });
-  const [tricks, setTricks] = useState(() => {
-    const t = {};
-    teams.forEach(t2 => t[t2.id] = roundData.actualTricks?.[t2.id] ?? 0);
-    return t;
-  });
-  const [showUndo, setShowUndo] = useState(false);
-  const [showAbandon, setShowAbandon] = useState(false);
+function GameScreen({gameState,onAction,onShowHistory,onAbandon}){
+  const {players,teams,currentRound,rounds,seatOrder,initialSeatIdx,config}=gameState;
+  const roundData=rounds[currentRound-1];
+  const phase=roundData.phase;
+  const cfg=config||getVariantConfig(4);
+  const cardsThisRound=cardsDealt(currentRound,cfg);
+  const dealer=getDealerForRound(seatOrder,players,initialSeatIdx,currentRound);
+  const bids=Object.fromEntries(players.map(p=>[p.id,roundData.bids[p.id]??0]));
+  const tricks=Object.fromEntries(teams.map(t=>[t.id,roundData.actualTricks?.[t.id]??0]));
+  const [showUndo,setShowUndo]=useState(false);
+  const [showAbandon,setShowAbandon]=useState(false);
 
-  // Reset when round changes
-  useEffect(() => {
-    const r = rounds[currentRound - 1];
-    const b = {};
-    players.forEach(p => b[p.id] = r.bids[p.id] ?? 0);
-    setBids(b);
-    const t = {};
-    teams.forEach(t2 => t[t2.id] = r.actualTricks?.[t2.id] ?? 0);
-    setTricks(t);
-  }, [currentRound]);
+  const totalTricks=Object.values(tricks).reduce((a,b)=>a+b,0);
+  const tricksValid=totalTricks===cardsThisRound;
+  const getRT=tid=>{if(phase==="complete")return roundData.runningTotals?.[tid]??0;if(currentRound<=1)return 0;return rounds[currentRound-2].runningTotals?.[tid]??0;};
+  const phaseLabel=phase==="bidding"?"Declare":phase==="tricks"?"Record":"Complete";
 
-  const totalTricks = Object.values(tricks).reduce((a, b) => a + b, 0);
-  const tricksValid = totalTricks === currentRound;
-
-  const getRunningTotal = (teamId) => {
-    if (phase === "complete") return roundData.runningTotals?.[teamId] ?? 0;
-    if (currentRound <= 1) return 0;
-    return rounds[currentRound - 2].runningTotals?.[teamId] ?? 0;
-  };
+  // Round 13 trump display
+  const trumpSuit=roundData.trumpSuit;
+  const trumpSuitObj=trumpSuit?SUITS.find(s=>s.id===trumpSuit):null;
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      {/* Round header */}
-      <div style={{ background: C.surface, borderBottom: `1px solid ${C.border}`,
-        padding: "10px 16px", flexShrink: 0, position: "relative", overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <div style={{ flex: 1 }}>
-            <Label>Round</Label>
-            <div style={{ fontFamily: "system-ui", fontSize: 22, fontWeight: 700,
-              color: C.textPrimary, letterSpacing: -0.5 }}>
-              {currentRound} <span style={{ color: C.textTertiary, fontSize: 15, fontWeight: 400 }}>of 13</span>
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{background:DS.color.bgSecondary,borderBottom:`1px solid ${DS.color.border}`,padding:"12px 18px",flexShrink:0}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <div>
+            <EyeBrow style={{marginBottom:3}}>Round</EyeBrow>
+            <div style={{fontFamily:DS.font.serif,fontSize:28,fontWeight:400,color:DS.color.text,letterSpacing:"0.02em"}}>
+              {NUMERALS[currentRound-1]}<span style={{fontFamily:DS.font.sans,fontSize:13,fontWeight:400,color:DS.color.textSecondary,marginLeft:10,letterSpacing:"0.06em"}}>of XIII</span>
             </div>
           </div>
-          <div style={{ width: 1, height: 36, background: C.border, margin: "0 16px" }} />
-          <div style={{ textAlign: "right" }}>
-            <Label>Dealer</Label>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
-              <div style={{ width: 6, height: 6, borderRadius: 3, background: C.accent }} />
-              <span style={{ fontFamily: "system-ui", fontSize: 18, fontWeight: 700, color: C.textPrimary }}>
-                {dealer.name}
-              </span>
-            </div>
+          <div style={{display:"flex",gap:3,alignItems:"center"}}>
+            {Array.from({length:13},(_,i)=>(
+              <div key={i} style={{width:i<currentRound?12:3,height:1,background:i<currentRound?DS.color.gold:DS.color.border,transition:`all ${DS.motion.slow}`}}/>
+            ))}
+          </div>
+          <div style={{textAlign:"right"}}>
+            <EyeBrow style={{marginBottom:3}}>Dealer</EyeBrow>
+            <div style={{fontFamily:DS.font.sans,fontSize:15,fontWeight:400,color:DS.color.text}}>{dealer.name}</div>
+            {cardsThisRound<currentRound&&(
+              <div style={{fontFamily:DS.font.sans,fontSize:11,fontWeight:500,color:DS.color.textSecondary,marginTop:2}}>{cardsThisRound} cards · capped</div>
+            )}
           </div>
         </div>
-        {/* Progress */}
-        <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 2, background: C.border }}>
-          <div style={{ height: "100%", width: `${(currentRound / 13) * 100}%`,
-            background: C.accent, transition: "width 0.4s ease" }} />
+        {/* Trump display for round 13 */}
+        {trumpSuitObj&&(
+          <div style={{display:"flex",alignItems:"center",gap:8,marginTop:10,padding:"6px 10px",border:`1px solid ${DS.color.border}`,background:"rgba(199,165,106,0.05)"}}>
+            <Sigil which={trumpSuitObj.sigil} size={12} color={trumpSuitObj.ink}/>
+            <EyeBrow color={DS.color.gold}>Trump: {trumpSuitObj.label}</EyeBrow>
+          </div>
+        )}
+      </div>
+
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 16px",borderBottom:`1px solid ${DS.color.border}`,flexShrink:0,background:DS.color.bg}}>
+        <button onClick={()=>setShowAbandon(true)} style={{background:"rgba(255,255,255,0.05)",border:`1px solid ${DS.color.border}`,color:DS.color.textSecondary,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 14px",borderRadius:999,WebkitTapHighlightColor:"transparent"}}>Exit</button>
+        <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+          <div style={{fontFamily:DS.font.sans,fontSize:11,fontWeight:600,letterSpacing:"0.2em",textTransform:"uppercase",color:DS.color.gold}}>{phaseLabel}</div>
+          <div style={{width:24,height:1,background:`${DS.color.gold}55`}}/>
+        </div>
+        <div style={{display:"flex",gap:8}}>
+          {currentRound>1&&phase==="bidding"&&<button onClick={()=>setShowUndo(true)} style={{background:"rgba(255,255,255,0.05)",border:`1px solid ${DS.color.border}`,color:DS.color.textSecondary,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 14px",borderRadius:999,WebkitTapHighlightColor:"transparent"}}>Undo</button>}
+          {phase==="tricks"&&<button onClick={()=>onAction({type:"editBids"})} style={{background:"rgba(255,255,255,0.05)",border:`1px solid ${DS.color.border}`,color:DS.color.textSecondary,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 14px",borderRadius:999,WebkitTapHighlightColor:"transparent"}}>Edit Bids</button>}
+          <button onClick={onShowHistory} style={{background:"rgba(199,165,106,0.1)",border:`1px solid ${DS.color.gold}55`,color:DS.color.gold,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 14px",borderRadius:999,WebkitTapHighlightColor:"transparent"}}>History</button>
         </div>
       </div>
 
-      {/* Toolbar */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-        padding: "6px 16px", borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
-        <button onClick={() => setShowAbandon(true)}
-          style={{ background: "none", border: "none", color: C.textTertiary,
-            fontFamily: "system-ui", fontSize: 12, cursor: "pointer", padding: "4px 0" }}>
-          ✕ Quit
-        </button>
-        <div style={{ fontFamily: "system-ui", fontSize: 10, letterSpacing: 2,
-          textTransform: "uppercase", color: C.textTertiary }}>
-          {phase === "bidding" ? "Enter Bids" : phase === "tricks" ? "Enter Tricks" : "Round Complete"}
+      <div style={{flex:1,overflowY:"auto",padding:"14px 14px 16px"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,marginBottom:12}}>
+          <div style={{flex:1,height:1,background:DS.color.borderSubtle}}/>
+          <div style={{fontFamily:DS.font.sans,fontSize:12,fontWeight:500,letterSpacing:"0.14em",textTransform:"uppercase",color:DS.color.textSecondary,textAlign:"center"}}>
+            {cardsThisRound} {cardsThisRound===1?"card":"cards"} in play
+            {cardsThisRound<currentRound&&<span style={{color:DS.color.textMuted,fontWeight:400}}> · capped</span>}
+          </div>
+          <div style={{flex:1,height:1,background:DS.color.borderSubtle}}/>
         </div>
-        <div style={{ display: "flex", gap: 12 }}>
-          {currentRound > 1 && phase === "bidding" && (
-            <button onClick={() => setShowUndo(true)}
-              style={{ background: "none", border: "none", color: C.textTertiary,
-                fontFamily: "system-ui", fontSize: 12, cursor: "pointer", padding: "4px 0" }}>
-              ↩ Undo
-            </button>
-          )}
-          <button onClick={onShowHistory}
-            style={{ background: "none", border: "none", color: C.textTertiary,
-              fontFamily: "system-ui", fontSize: 12, cursor: "pointer", padding: "4px 0" }}>
-            History
-          </button>
-        </div>
-      </div>
-
-      {/* Scrollable content */}
-      <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px 20px" }}>
-        {teams.map(team => (
-          <TeamCard key={team.id} team={team} players={players} roundNum={currentRound}
+        {teams.map((team,ti)=>(
+          <TeamCard key={team.id} team={team} players={players} cardsThisRound={cardsThisRound}
             phase={phase} bids={bids} tricks={tricks}
-            onBidChange={(pid, val) => setBids(p => ({ ...p, [pid]: val }))}
-            onTricksChange={(tid, val) => setTricks(p => ({ ...p, [tid]: val }))}
-            runningTotal={getRunningTotal(team.id)} />
+            onBidChange={(pid,val)=>onAction({type:"draftBid",id:pid,value:val})}
+            onTricksChange={(tid,val)=>onAction({type:"draftTrick",id:tid,value:val})}
+            runningTotal={getRT(team.id)} teamIndex={ti}/>
         ))}
-
-        {phase === "tricks" && <ValidationBar entered={totalTricks} required={currentRound} />}
-
-        <div style={{ textAlign: "center", fontFamily: "system-ui", fontSize: 11,
-          color: C.textDisabled, marginTop: 4 }}>
-          {currentRound} {currentRound === 1 ? "card" : "cards"} dealt this round
-        </div>
+        {phase==="tricks"&&<PrecisionBar entered={totalTricks} required={cardsThisRound}/>}
       </div>
 
-      {/* CTA */}
-      <div style={{ padding: "10px 14px 20px", borderTop: `1px solid ${C.border}`, flexShrink: 0, background: C.bg }}>
-        {phase === "bidding" && (
-          <Btn label="Lock Bids →" onClick={() => onAction({ type: "lockBids", bids })} />
-        )}
-        {phase === "tricks" && (
-          <Btn label="Complete Round" onClick={() => tricksValid && onAction({ type: "completeRound", tricks })}
-            disabled={!tricksValid} />
-        )}
-        {phase === "complete" && (
-          <Btn label={currentRound === 13 ? "See Results →" : `Start Round ${currentRound + 1} →`}
-            onClick={() => onAction({ type: "nextRound" })} />
-        )}
+      <div style={{padding:"14px 14px 24px",borderTop:`1px solid ${DS.color.border}`,flexShrink:0}}>
+        {phase==="bidding"&&<Btn label="Commit Bids" onClick={()=>onAction({type:"lockBids"})}/>}
+        {phase==="tricks"&&<Btn label="Confirm Round" onClick={()=>tricksValid&&onAction({type:"completeRound"})} disabled={!tricksValid}/>}
+        {phase==="complete"&&<Btn label={currentRound===13?"Final Results":`Round ${NUMERALS[currentRound]}`} onClick={()=>onAction({type:"nextRound"})}/>}
       </div>
 
-      {/* Undo modal */}
-      <Modal visible={showUndo} onClose={() => setShowUndo(false)} title="Undo Last Round?">
-        <div style={{ fontFamily: "system-ui", fontSize: 14, color: C.textSecondary, marginBottom: 20 }}>
-          This will erase Round {currentRound - 1}'s scores and go back to bidding.
+      <Sheet visible={showUndo} onClose={()=>setShowUndo(false)} title="Undo Round">
+        <UI color={DS.color.textSecondary} style={{marginBottom:28}}>Round {NUMERALS[currentRound-2]}'s scores and the current round's draft will be erased. Use History to correct scores without restarting a round.</UI>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <Btn label="Confirm" onClick={()=>{setShowUndo(false);onAction({type:"undo"});}}/>
+          <Btn label="Cancel" onClick={()=>setShowUndo(false)} variant="ghost"/>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Btn label="Yes, Undo" onClick={() => { setShowUndo(false); onAction({ type: "undo" }); }} variant="danger" />
-          <Btn label="Cancel" onClick={() => setShowUndo(false)} variant="ghost" />
+      </Sheet>
+      <Sheet visible={showAbandon} onClose={()=>setShowAbandon(false)} title="Exit Game">
+        <UI color={DS.color.textSecondary} style={{marginBottom:28}}>Your entered bids and tricks are retained. Continue from the home screen.</UI>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <Btn label="Save & Exit" onClick={()=>{setShowAbandon(false);onAbandon();}} variant="secondary"/>
+          <Btn label="Keep Playing" onClick={()=>setShowAbandon(false)} variant="ghost"/>
         </div>
-      </Modal>
-
-      {/* Abandon modal */}
-      <Modal visible={showAbandon} onClose={() => setShowAbandon(false)} title="Quit Game?">
-        <div style={{ fontFamily: "system-ui", fontSize: 14, color: C.textSecondary, marginBottom: 20 }}>
-          Your progress will be saved. You can continue later from the home screen.
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Btn label="Save & Quit" onClick={() => { setShowAbandon(false); onAbandon(); }} variant="secondary" />
-          <Btn label="Keep Playing" onClick={() => setShowAbandon(false)} variant="ghost" />
-        </div>
-      </Modal>
+      </Sheet>
     </div>
   );
 }
 
-// ─── SCREEN: HISTORY ─────────────────────────────────────────────────────────
-function HistoryScreen({ gameState, onClose, onEdit }) {
-  const { rounds, teams, players } = gameState;
-  const done = [...rounds].filter(r => r.phase === "complete").reverse();
-
+// ─── HISTORY SCREEN ───────────────────────────────────────────────────────────
+function HistoryScreen({gameState,onClose,onEdit}){
+  const {rounds,teams,players,seatOrder,initialSeatIdx,config}=gameState;
+  const done=[...rounds].filter(r=>r.phase==="complete").reverse();
+  const cfg=config||getVariantConfig(4);
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
-        padding: "16px 20px", borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
-        <div style={{ fontFamily: "system-ui", fontSize: 18, fontWeight: 700, color: C.textPrimary }}>
-          Round History
-        </div>
-        <button onClick={onClose} style={{ background: "none", border: "none",
-          color: C.textTertiary, fontFamily: "system-ui", fontSize: 13, cursor: "pointer" }}>
-          Close
-        </button>
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 22px",borderBottom:`1px solid ${DS.color.border}`,flexShrink:0}}>
+        <Display size={20} weight={400}>History</Display>
+        <button onClick={onClose} style={{background:"rgba(255,255,255,0.05)",border:`1px solid ${DS.color.border}`,color:DS.color.textSecondary,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.15em",textTransform:"uppercase",cursor:"pointer",padding:"7px 16px",borderRadius:999}}>Close</button>
       </div>
-
-      {done.length === 0 ? (
-        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ fontFamily: "system-ui", fontSize: 14, color: C.textSecondary }}>
-            No rounds completed yet.
-          </div>
-        </div>
-      ) : (
-        <div style={{ flex: 1, overflowY: "auto", padding: "0 20px 40px" }}>
-          {done.map(round => {
-            const dealer = getDealerForRound(players, gameState.initialDealerIdx, round.roundNumber);
+      {done.length===0?(
+        <div style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center"}}><UI color={DS.color.textMuted}>No rounds completed yet.</UI></div>
+      ):(
+        <div style={{flex:1,overflowY:"auto"}}>
+          {done.map(round=>{
+            const dealer=getDealerForRound(seatOrder,players,initialSeatIdx,round.roundNumber);
+            const cards=cardsDealt(round.roundNumber,cfg);
             return (
-              <div key={round.roundNumber} style={{ paddingVertical: 14,
-                borderBottom: `1px solid ${C.border}`, paddingTop: 14, paddingBottom: 14 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                  <div style={{ background: C.surfaceRaised, borderRadius: 6,
-                    padding: "3px 10px", fontFamily: "system-ui", fontSize: 11,
-                    fontWeight: 600, color: C.textTertiary, letterSpacing: 0.5 }}>
-                    R{round.roundNumber}
+              <div key={round.roundNumber} style={{borderBottom:`1px solid ${DS.color.borderSubtle}`}}>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 22px",borderBottom:`1px solid ${DS.color.borderSubtle}`}}>
+                  <div style={{display:"flex",alignItems:"center",gap:14}}>
+                    <Display size={13} weight={400} color={DS.color.gold}>Round {NUMERALS[round.roundNumber-1]}</Display>
+                    <EyeBrow>Dealer: {dealer.name} · {cards} cards</EyeBrow>
                   </div>
-                  <div style={{ fontFamily: "system-ui", fontSize: 11, color: C.textTertiary }}>
-                    Dealer: {dealer.name}
-                  </div>
-                  <button onClick={() => onEdit(round.roundNumber)}
-                    style={{ marginLeft: "auto", background: "none", border: "none",
-                      color: C.accentText, fontFamily: "system-ui", fontSize: 11, cursor: "pointer" }}>
-                    Edit
-                  </button>
+                  <button onClick={()=>onEdit(round.roundNumber)} style={{background:"rgba(199,165,106,0.08)",border:`1px solid ${DS.color.gold}55`,color:DS.color.gold,fontFamily:DS.font.sans,fontSize:10,letterSpacing:"0.12em",textTransform:"uppercase",cursor:"pointer",padding:"5px 12px",borderRadius:999}}>Edit</button>
                 </div>
-                <div style={{ display: "flex", gap: 12 }}>
-                  {teams.map(t => {
-                    const isA = t.scheme === "A";
-                    const accent = isA ? C.teamAText : C.teamBText;
-                    const score = round.scores?.[t.id] ?? 0;
-                    const total = round.runningTotals?.[t.id] ?? 0;
-                    const bid = round.teamBids?.[t.id] ?? 0;
-                    const actual = round.actualTricks?.[t.id] ?? 0;
-                    const teamPlayers = players.filter(p => t.playerIds.includes(p.id));
+                <div style={{display:"flex",gap:0,padding:"14px 22px",flexWrap:"wrap"}}>
+                  {teams.map((t,ti)=>{
+                    const meta=TEAM_COLORS[ti%TEAM_COLORS.length];
+                    const score=round.scores?.[t.id]??0,total=round.runningTotals?.[t.id]??0;
+                    const bid=round.teamBids?.[t.id]??0,actual=round.actualTricks?.[t.id]??0;
+                    const tp=players.filter(p=>t.playerIds.includes(p.id));
                     return (
-                      <div key={t.id} style={{ flex: 1 }}>
-                        <div style={{ fontFamily: "system-ui", fontSize: 10, fontWeight: 600,
-                          letterSpacing: 1.5, textTransform: "uppercase", color: accent, marginBottom: 6 }}>
-                          {t.name}
+                      <div key={t.id} style={{flex:"1 1 120px",paddingRight:ti<teams.length-1?16:0,paddingBottom:8,borderRight:ti<teams.length-1?`1px solid ${DS.color.borderSubtle}`:"none",paddingLeft:ti>0?16:0}}>
+                        <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
+                          <Sigil which={meta.sigil} size={11} color={meta.color}/><EyeBrow color={meta.color}>{t.name}</EyeBrow>
                         </div>
-                        {teamPlayers.map(p => (
-                          <div key={p.id} style={{ display: "flex", justifyContent: "space-between",
-                            fontFamily: "system-ui", fontSize: 12, marginBottom: 3 }}>
-                            <span style={{ color: C.textSecondary }}>{p.name}</span>
-                            <span style={{ color: C.textTertiary }}>bid {round.bids?.[p.id] ?? 0}</span>
-                          </div>
-                        ))}
-                        <div style={{ height: 1, background: C.border, margin: "6px 0" }} />
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <span style={{ fontFamily: "system-ui", fontSize: 11, color: C.textTertiary }}>
-                            {bid} → {actual}
-                          </span>
-                          <span style={{ fontFamily: "system-ui", fontSize: 15, fontWeight: 700,
-                            color: score >= 0 ? C.positive : C.negative }}>
-                            {score >= 0 ? `+${score}` : `−${Math.abs(score)}`}
-                          </span>
+                        {tp.map(p=>(<div key={p.id} style={{display:"flex",justifyContent:"space-between",marginBottom:3}}><UI size={12} color={DS.color.textSecondary}>{p.name}</UI><UI size={12} color={DS.color.textMuted}>bid {round.bids?.[p.id]??0}</UI></div>))}
+                        <Rule style={{margin:"6px 0"}}/>
+                        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                          <UI size={11} color={DS.color.textMuted}>{bid} → {actual}</UI>
+                          <span style={{fontFamily:DS.font.sans,fontSize:16,fontWeight:500,color:score>=0?DS.color.positive:DS.color.negative}}>{score>=0?`+${score}`:`−${Math.abs(score)}`}</span>
                         </div>
-                        <div style={{ fontFamily: "system-ui", fontSize: 11,
-                          color: total >= 0 ? C.textSecondary : C.negative, marginTop: 2 }}>
-                          Total: {total < 0 ? `−${Math.abs(total)}` : total}
-                        </div>
+                        <UI size={11} color={total>=0?DS.color.textMuted:DS.color.negative} style={{marginTop:2}}>Running: {total<0?`−${Math.abs(total)}`:total}</UI>
                       </div>
                     );
                   })}
@@ -727,356 +1272,168 @@ function HistoryScreen({ gameState, onClose, onEdit }) {
   );
 }
 
-// ─── EDIT ROUND MODAL ─────────────────────────────────────────────────────────
-function EditRoundModal({ visible, roundNumber, gameState, onSave, onClose }) {
-  const round = gameState?.rounds.find(r => r.roundNumber === roundNumber);
-  const [editBids, setEditBids] = useState({});
-  const [editTricks, setEditTricks] = useState({});
-
-  useEffect(() => {
-    if (!round || !gameState) return;
-    const b = {};
-    gameState.players.forEach(p => b[p.id] = round.bids?.[p.id] ?? 0);
-    setEditBids(b);
-    const t = {};
-    gameState.teams.forEach(t2 => t[t2.id] = round.actualTricks?.[t2.id] ?? 0);
-    setEditTricks(t);
-  }, [roundNumber, visible]);
-
-  if (!round || !gameState) return null;
-  const total = Object.values(editTricks).reduce((a, b) => a + b, 0);
-  const valid = total === roundNumber;
-
+// ─── EDIT SHEET ───────────────────────────────────────────────────────────────
+function EditSheet({visible,roundNumber,gameState,onSave,onClose}){
+  const round=gameState?.rounds.find(r=>r.roundNumber===roundNumber);
+  const [editBids,setEditBids]=useState({});
+  const [editTricks,setEditTricks]=useState({});
+  useEffect(()=>{
+    if(!round||!gameState)return;
+    const b={};gameState.players.forEach(p=>b[p.id]=round.bids?.[p.id]??0);setEditBids(b);
+    const t={};gameState.teams.forEach(t2=>t[t2.id]=round.actualTricks?.[t2.id]??0);setEditTricks(t);
+  },[roundNumber,visible]);
+  if(!round||!gameState)return null;
+  const cfg=gameState.config||getVariantConfig(4);
+  const cards=cardsDealt(roundNumber,cfg);
+  const total=Object.values(editTricks).reduce((a,b)=>a+b,0);
+  const valid=total===cards;
   return (
-    <Modal visible={visible} onClose={onClose} title={`Edit Round ${roundNumber}`}>
-      <div style={{ fontFamily: "system-ui", fontSize: 13, color: C.textSecondary, marginBottom: 20 }}>
-        {roundNumber} cards dealt. All later rounds will recalculate automatically.
+    <Sheet visible={visible} onClose={onClose} title={`Edit Round ${NUMERALS[roundNumber-1]}`}>
+      <UI color={DS.color.textMuted} style={{marginBottom:24}}>{cards} cards in play. Later rounds recalculate automatically.</UI>
+      <EyeBrow style={{marginBottom:14}}>Bids</EyeBrow>
+      <div style={{display:"flex",flexDirection:"column",gap:16,marginBottom:28}}>
+        {gameState.players.map(p=>(<div key={p.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><UI color={DS.color.text}>{p.name}</UI><Stepper value={editBids[p.id]??0} onChange={val=>setEditBids(prev=>({...prev,[p.id]:val}))} min={0} max={cards}/></div>))}
       </div>
-
-      <Label>Player Bids</Label>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 20 }}>
-        {gameState.players.map(p => (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span style={{ fontFamily: "system-ui", fontSize: 15, color: C.textPrimary }}>{p.name}</span>
-            <Stepper value={editBids[p.id] ?? 0} onChange={val => setEditBids(prev => ({ ...prev, [p.id]: val }))}
-              min={0} max={roundNumber} />
-          </div>
-        ))}
+      <EyeBrow style={{marginBottom:14}}>Tricks Won</EyeBrow>
+      <div style={{display:"flex",flexDirection:"column",gap:16,marginBottom:16}}>
+        {gameState.teams.map(t=>(<div key={t.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><UI color={DS.color.text}>{t.name}</UI><Stepper value={editTricks[t.id]??0} onChange={val=>setEditTricks(prev=>({...prev,[t.id]:val}))} min={0} max={cards}/></div>))}
       </div>
-
-      <Label>Tricks Won</Label>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16 }}>
-        {gameState.teams.map(t => (
-          <div key={t.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span style={{ fontFamily: "system-ui", fontSize: 15, color: C.textPrimary }}>{t.name}</span>
-            <Stepper value={editTricks[t.id] ?? 0} onChange={val => setEditTricks(prev => ({ ...prev, [t.id]: val }))}
-              min={0} max={roundNumber} />
-          </div>
-        ))}
+      <PrecisionBar entered={total} required={cards}/>
+      <div style={{display:"flex",gap:12,marginTop:16}}>
+        <Btn label="Cancel" onClick={onClose} variant="ghost"/>
+        <Btn label="Save" onClick={()=>valid&&onSave(roundNumber,editBids,editTricks)} disabled={!valid}/>
       </div>
-
-      <ValidationBar entered={total} required={roundNumber} />
-
-      <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-        <Btn label="Cancel" onClick={onClose} variant="ghost" />
-        <Btn label="Save & Recalculate" onClick={() => valid && onSave(roundNumber, editBids, editTricks)} disabled={!valid} />
-      </div>
-    </Modal>
+    </Sheet>
   );
 }
 
-// ─── SCREEN: SUMMARY ──────────────────────────────────────────────────────────
-function SummaryScreen({ gameState, onPlayAgain, onNewTeams, onHome }) {
-  const { players, teams, rounds } = gameState;
-  const last = rounds[12];
-  const totals = last?.runningTotals ?? {};
-  const [ta, tb] = teams;
-  const scoreA = totals[ta.id] ?? 0;
-  const scoreB = totals[tb.id] ?? 0;
-  const winner = scoreA > scoreB ? ta : scoreB > scoreA ? tb : null;
-  const margin = Math.abs(scoreA - scoreB);
-  const totalTricks = tid => rounds.filter(r => r.phase === "complete").reduce((s, r) => s + (r.actualTricks?.[tid] ?? 0), 0);
+// ─── SUMMARY SCREEN ───────────────────────────────────────────────────────────
+function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
+  const {players,teams,rounds,config}=gameState;
+  const {totals,sorted,winner,margin,trickMargin,tied}=getResults(gameState);
+  const totalTricks=tid=>totalTricksFor(rounds,tid);
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: "32px 20px 60px" }}>
-      {/* Hero */}
-      <div style={{ textAlign: "center", marginBottom: 32 }}>
-        <div style={{ display: "inline-block", border: `1px solid ${C.accent}`,
-          borderRadius: 99, padding: "5px 18px", marginBottom: 18 }}>
-          <span style={{ fontFamily: "system-ui", fontSize: 9, letterSpacing: 3,
-            textTransform: "uppercase", color: C.accent }}>Mission Complete</span>
-        </div>
-        {winner ? (
-          <>
-            <div style={{ fontFamily: "system-ui", fontSize: 36, fontWeight: 800,
-              color: C.textPrimary, letterSpacing: -1.5, marginBottom: 6 }}>{winner.name}</div>
-            <div style={{ fontFamily: "system-ui", fontSize: 12, letterSpacing: 1,
-              textTransform: "uppercase", color: C.textTertiary }}>
-              wins by {margin} point{margin !== 1 ? "s" : ""}
-            </div>
-          </>
-        ) : (
-          <div style={{ fontFamily: "system-ui", fontSize: 36, fontWeight: 800, color: C.textPrimary }}>
-            It's a Draw
+    <div style={{flex:1,overflowY:"auto",padding:"40px 22px 64px"}}>
+      <FadeIn>
+        <div style={{textAlign:"center",marginBottom:48}}>
+          <div style={{display:"flex",justifyContent:"center",gap:16,marginBottom:28}}>
+            <Sigil which="I" size={12}/><Sigil which="II" size={12}/><Sigil which="III" size={12}/><Sigil which="IV" size={12}/>
           </div>
-        )}
-      </div>
-
-      {/* Score cards */}
-      <div style={{ display: "flex", gap: 10, marginBottom: 24 }}>
-        {teams.map(t => {
-          const isA = t.scheme === "A";
-          const accent = isA ? C.teamAText : C.teamBText;
-          const score = totals[t.id] ?? 0;
-          const isWinner = winner?.id === t.id;
-          return (
-            <div key={t.id} style={{ flex: 1, background: isA ? C.teamA : C.teamB,
-              border: `1px solid ${isWinner ? C.accent : isA ? C.teamABorder : C.teamBBorder}`,
-              borderRadius: 14, padding: 14 }}>
-              {isWinner && <div style={{ fontFamily: "system-ui", fontSize: 9, letterSpacing: 2,
-                textTransform: "uppercase", color: C.accent, marginBottom: 6 }}>Winner</div>}
-              <div style={{ fontFamily: "system-ui", fontSize: 13, fontWeight: 700,
-                color: accent, marginBottom: 6 }}>{t.name}</div>
-              {t.playerIds.map(pid => {
-                const p = players.find(pl => pl.id === pid);
-                return <div key={pid} style={{ fontFamily: "system-ui", fontSize: 12, color: C.textSecondary }}>{p?.name}</div>;
-              })}
-              <div style={{ height: 1, background: C.border, margin: "10px 0" }} />
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontFamily: "system-ui", fontSize: 10, letterSpacing: 1.5,
-                  textTransform: "uppercase", color: C.textTertiary }}>Score</span>
-                <span style={{ fontFamily: "system-ui", fontSize: 26, fontWeight: 700, letterSpacing: -1,
-                  color: score >= 0 ? C.positive : C.negative }}>
-                  {score < 0 ? `−${Math.abs(score)}` : score}
-                </span>
+          {winner?(
+            <>
+              <EyeBrow color={DS.color.gold} style={{marginBottom:14,textAlign:"center"}}>The Title</EyeBrow>
+              <Display size={36} weight={400} style={{letterSpacing:"0.06em",marginBottom:10}}>{winner.name}</Display>
+              <UI size={12} color={DS.color.textMuted} style={{letterSpacing:"0.08em"}}>{margin>0?`Victory by ${margin} point${margin!==1?"s":""}`:`Scores tied · won by ${trickMargin} trick${trickMargin!==1?"s":""}`}</UI>
+            </>
+          ):(
+            <>
+              <EyeBrow color={DS.color.gold} style={{marginBottom:14,textAlign:"center"}}>Result</EyeBrow>
+              <Display size={34} weight={400}>Equal Mastery</Display><UI style={{marginTop:8}}>{tied.map(t=>t.name).join(" · ")} — tied on points and tricks</UI>
+            </>
+          )}
+        </div>
+      </FadeIn>
+      <FadeIn delay={200}>
+        <div style={{display:"flex",gap:10,marginBottom:28,flexWrap:"wrap"}}>
+          {sorted.map((t,ti)=>{
+            const meta=TEAM_COLORS[teams.indexOf(t)%TEAM_COLORS.length];
+            const score=totals[t.id]??0;const isW=winner?.id===t.id;
+            return (
+              <div key={t.id} style={{flex:"1 1 120px",background:DS.color.card,border:`1px solid ${isW?DS.color.gold:DS.color.border}`,padding:16}}>
+                {isW&&<EyeBrow color={DS.color.gold} style={{marginBottom:8}}>Title</EyeBrow>}
+                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+                  <Sigil which={meta.sigil} size={13} color={meta.color}/><Display size={13} weight={400} color={meta.color}>{t.name}</Display>
+                </div>
+                {t.playerIds.map(pid=>{const p=players.find(pl=>pl.id===pid);return <UI key={pid} size={11} color={DS.color.textMuted}>{p?.name}</UI>;})}
+                <Rule style={{margin:"12px 0"}}/>
+                <EyeBrow style={{marginBottom:4}}>Score</EyeBrow>
+                <span style={{fontFamily:DS.font.sans,fontSize:26,fontWeight:300,letterSpacing:"-0.03em",color:score>=0?DS.color.positive:DS.color.negative}}>{score<0?`−${Math.abs(score)}`:score}</span>
+                <div style={{marginTop:10}}><EyeBrow style={{marginBottom:3}}>Tricks</EyeBrow><UI size={13} color={DS.color.textSecondary}>{totalTricks(t.id)}</UI></div>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
-                <span style={{ fontFamily: "system-ui", fontSize: 10, letterSpacing: 1.5,
-                  textTransform: "uppercase", color: C.textTertiary }}>Tricks</span>
-                <span style={{ fontFamily: "system-ui", fontSize: 18, fontWeight: 600, color: C.textPrimary }}>
-                  {totalTricks(t.id)}
-                </span>
-              </div>
+            );
+          })}
+        </div>
+      </FadeIn>
+      <FadeIn delay={350}>
+        <EyeBrow style={{marginBottom:12}}>Score by Round</EyeBrow>
+        <div style={{background:DS.color.card,border:`1px solid ${DS.color.border}`,marginBottom:28}}>
+          <div style={{display:"flex",padding:"8px 14px",borderBottom:`1px solid ${DS.color.border}`,overflowX:"auto"}}>
+            <div style={{width:32,flexShrink:0}}/>
+            {teams.map((t,ti)=>{const meta=TEAM_COLORS[ti%TEAM_COLORS.length];return(<div key={t.id} style={{flex:1,fontFamily:DS.font.sans,fontSize:9,letterSpacing:"0.12em",textTransform:"uppercase",color:meta.color,textAlign:"center",minWidth:50}}>{t.name.substring(0,8)}</div>);})}
+          </div>
+          {rounds.filter(r=>r.phase==="complete").map((r,i)=>(
+            <div key={r.roundNumber} style={{display:"flex",padding:"5px 14px",borderBottom:i<12?`1px solid ${DS.color.borderSubtle}`:"none"}}>
+              <div style={{width:32,fontFamily:DS.font.serif,fontSize:11,color:DS.color.textMuted,paddingTop:1,flexShrink:0}}>{NUMERALS[r.roundNumber-1]}</div>
+              {teams.map(t=>{const score=r.scores?.[t.id]??0,total=r.runningTotals?.[t.id]??0;return(<div key={t.id} style={{flex:1,textAlign:"center",minWidth:50}}><div style={{fontFamily:DS.font.sans,fontSize:11,fontWeight:500,color:score>=0?DS.color.positive:DS.color.negative}}>{score>=0?`+${score}`:`−${Math.abs(score)}`}</div><div style={{fontFamily:DS.font.sans,fontSize:9,color:DS.color.textMuted}}>{total<0?`−${Math.abs(total)}`:total}</div></div>);})}
             </div>
-          );
-        })}
-      </div>
-
-      {/* Score progression */}
-      <div style={{ fontFamily: "system-ui", fontSize: 9, letterSpacing: 2,
-        textTransform: "uppercase", color: C.textTertiary, marginBottom: 10 }}>
-        Score Progression
-      </div>
-      <div style={{ background: C.surface, border: `1px solid ${C.border}`,
-        borderRadius: 12, padding: "12px 14px", marginBottom: 28 }}>
-        <div style={{ display: "flex", borderBottom: `1px solid ${C.border}`, paddingBottom: 6, marginBottom: 6 }}>
-          <span style={{ fontFamily: "system-ui", fontSize: 10, color: C.textTertiary, width: 28 }}>Rnd</span>
-          {teams.map(t => (
-            <span key={t.id} style={{ flex: 1, fontFamily: "system-ui", fontSize: 10, textAlign: "center",
-              color: t.scheme === "A" ? C.teamAText : C.teamBText }}>{t.name}</span>
           ))}
         </div>
-        {rounds.filter(r => r.phase === "complete").map(r => (
-          <div key={r.roundNumber} style={{ display: "flex", padding: "3px 0" }}>
-            <span style={{ fontFamily: "system-ui", fontSize: 10, color: C.textTertiary, width: 28 }}>
-              {r.roundNumber}
-            </span>
-            {teams.map(t => {
-              const score = r.scores?.[t.id] ?? 0;
-              const total = r.runningTotals?.[t.id] ?? 0;
-              return (
-                <div key={t.id} style={{ flex: 1, textAlign: "center" }}>
-                  <div style={{ fontFamily: "system-ui", fontSize: 10,
-                    color: score >= 0 ? C.positive : C.negative }}>
-                    {score >= 0 ? `+${score}` : `−${Math.abs(score)}`}
-                  </div>
-                  <div style={{ fontFamily: "system-ui", fontSize: 9, color: C.textSecondary }}>
-                    {total < 0 ? `−${Math.abs(total)}` : total}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-
-      {/* Actions */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <Btn label="Play Again — Same Teams" onClick={onPlayAgain} />
-        <Btn label="Play Again — New Teams" onClick={onNewTeams} variant="secondary" />
-        <Btn label="Return Home" onClick={onHome} variant="ghost" />
-      </div>
+      </FadeIn>
+      <FadeIn delay={500}>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <Btn label={config.individual?"Play Again — Same Players":"Play Again — Same Partnerships"} onClick={onPlayAgain}/>
+          <Btn label={config.individual?"Play Again — New Players":"Play Again — New Partnerships"} onClick={onNewTeams} variant="secondary"/>
+          <Btn label="Home" onClick={onHome} variant="ghost"/>
+        </div>
+      </FadeIn>
     </div>
   );
 }
 
-// ─── ROOT APP ─────────────────────────────────────────────────────────────────
-export default function DeuceApp() {
-  const [screen, setScreen] = useState("home");
-  const [gameState, setGameState] = useState(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const [editingRound, setEditingRound] = useState(null);
-
-  // Load saved game on mount
-  useEffect(() => {
-    const saved = loadGame();
-    if (saved) setGameState(saved);
-  }, []);
-
-  // Auto-save whenever gameState changes
-  useEffect(() => {
-    if (gameState) saveGame(gameState);
-  }, [gameState]);
-
-  const updateGame = useCallback((updater) => {
-    setGameState(prev => {
-      const next = updater(prev);
-      saveGame(next);
-      return next;
-    });
-  }, []);
-
-  const handleAction = (action) => {
-    if (action.type === "lockBids") {
-      updateGame(prev => {
-        const rounds = [...prev.rounds];
-        const round = { ...rounds[prev.currentRound - 1] };
-        const teamBids = {};
-        prev.teams.forEach(t => {
-          teamBids[t.id] = t.playerIds.reduce((s, pid) => s + (action.bids[pid] ?? 0), 0);
-        });
-        round.bids = { ...action.bids };
-        round.teamBids = teamBids;
-        round.phase = "tricks";
-        rounds[prev.currentRound - 1] = round;
-        return { ...prev, rounds };
-      });
-    }
-
-    if (action.type === "completeRound") {
-      updateGame(prev => {
-        const rounds = [...prev.rounds];
-        const round = { ...rounds[prev.currentRound - 1] };
-        round.actualTricks = { ...action.tricks };
-        round.phase = "complete";
-        rounds[prev.currentRound - 1] = round;
-        const recalc = recalcAllRounds(rounds, prev.teams);
-        return { ...prev, rounds: recalc };
-      });
-    }
-
-    if (action.type === "nextRound") {
-      if (gameState.currentRound === 13) {
-        setScreen("summary");
-        return;
-      }
-      updateGame(prev => ({ ...prev, currentRound: prev.currentRound + 1 }));
-    }
-
-    if (action.type === "undo") {
-      updateGame(prev => {
-        if (prev.currentRound <= 1) return prev;
-        const rounds = [...prev.rounds];
-        // Reset previous round back to bidding
-        const prevRound = { ...rounds[prev.currentRound - 2] };
-        prevRound.phase = "bidding";
-        prevRound.bids = {};
-        prevRound.teamBids = {};
-        prevRound.actualTricks = {};
-        prevRound.scores = {};
-        prevRound.runningTotals = prev.currentRound > 2 ? rounds[prev.currentRound - 3].runningTotals : {};
-        rounds[prev.currentRound - 2] = prevRound;
-        // Reset current round too
-        rounds[prev.currentRound - 1] = makeRound(prev.currentRound);
-        return { ...prev, currentRound: prev.currentRound - 1, rounds };
-      });
-    }
+// ─── ROOT ─────────────────────────────────────────────────────────────────────
+export default function TheDeuceApp(){
+  const [loaded]=useState(loadGame);
+  const [screen,setScreen]=useState("home");
+  const [gameState,setGameState]=useState(loaded.game);
+  const gameRef=useRef(loaded.game);
+  const [storageError,setStorageError]=useState(loaded.error);
+  const [showHistory,setShowHistory]=useState(false);
+  const [editingRound,setEditingRound]=useState(null);
+  const [pendingGame,setPendingGame]=useState(null);
+  const saveAndSet=useCallback(next=>{
+    gameRef.current=next;
+    setGameState(next);
+    setStorageError(saveGame(next)?null:"Browser storage is unavailable. Your game is in memory only; do not close or refresh this page.");
+  },[]);
+  const startGame=next=>{saveAndSet(next);setPendingGame(null);setShowHistory(false);setEditingRound(null);setScreen("game");};
+  const requestStart=(players,teams,seatOrder,initialSeatIdx,config)=>{
+    const next=initGame(players,teams,seatOrder,initialSeatIdx,config);
+    // Preserve the previous save until the user actually begins a replacement.
+    if((gameRef.current&&!isFinished(gameRef.current))||(!gameRef.current&&loaded.error))setPendingGame(next);
+    else startGame(next);
   };
-
-  const handleEditSave = (roundNumber, newBids, newTricks) => {
-    updateGame(prev => {
-      const rounds = [...prev.rounds];
-      const round = { ...rounds[roundNumber - 1] };
-      const teamBids = {};
-      prev.teams.forEach(t => {
-        teamBids[t.id] = t.playerIds.reduce((s, pid) => s + (newBids[pid] ?? 0), 0);
-      });
-      round.bids = { ...newBids };
-      round.teamBids = teamBids;
-      round.actualTricks = { ...newTricks };
-      round.phase = "complete";
-      rounds[roundNumber - 1] = round;
-      const recalc = recalcAllRounds(rounds, prev.teams);
-      return { ...prev, rounds: recalc };
-    });
-    setEditingRound(null);
+  const handleAction=action=>{
+    const current=gameRef.current;if(!current)return;
+    if(action.type==="nextRound"&&isFinished(current)){setScreen("summary");return;}
+    const next=applyGameAction(current,action);
+    if(next!==current)saveAndSet(next);
   };
-
-  const hasSaved = !!gameState;
-
+  const handleEditSave=(roundNumber,bids,tricks)=>{
+    handleAction({type:"editRound",roundNumber,bids,tricks});setEditingRound(null);
+  };
+  const finished=isFinished(gameState);
+  const showTrumpPicker=needsTrump(gameState);
+  const dealer=gameState?getDealerForRound(gameState.seatOrder,gameState.players,gameState.initialSeatIdx,gameState.currentRound):null;
   return (
-    <div style={{ position: "fixed", inset: 0, background: C.bg,
-      display: "flex", flexDirection: "column", overflow: "hidden",
-      fontFamily: "system-ui", maxWidth: 480, margin: "0 auto" }}>
-
-      {screen === "home" && (
-        <HomeScreen
-          onNewGame={() => { clearGame(); setGameState(null); setScreen("setup"); }}
-          onContinue={() => setScreen("game")}
-          hasSaved={hasSaved && gameState?.currentRound <= 13}
-        />
-      )}
-
-      {screen === "setup" && (
-        <SetupScreen
-          onStart={(players, teams, dealerIdx) => {
-            const g = initGame(players, teams, dealerIdx);
-            setGameState(g);
-            saveGame(g);
-            setScreen("game");
-          }}
-          onBack={() => setScreen("home")}
-        />
-      )}
-
-      {screen === "game" && gameState && !showHistory && (
-        <GameScreen
-          gameState={gameState}
-          onAction={handleAction}
-          onShowHistory={() => setShowHistory(true)}
-          onAbandon={() => setScreen("home")}
-        />
-      )}
-
-      {screen === "game" && gameState && showHistory && (
-        <HistoryScreen
-          gameState={gameState}
-          onClose={() => setShowHistory(false)}
-          onEdit={(n) => { setEditingRound(n); setShowHistory(false); }}
-        />
-      )}
-
-      {screen === "summary" && gameState && (
-        <SummaryScreen
-          gameState={gameState}
-          onPlayAgain={() => {
-            const g = initGame(gameState.players, gameState.teams);
-            setGameState(g);
-            saveGame(g);
-            setScreen("game");
-          }}
-          onNewTeams={() => { clearGame(); setGameState(null); setScreen("setup"); }}
-          onHome={() => setScreen("home")}
-        />
-      )}
-
-      <EditRoundModal
-        visible={editingRound !== null}
-        roundNumber={editingRound}
-        gameState={gameState}
-        onSave={handleEditSave}
-        onClose={() => setEditingRound(null)}
-      />
-    </div>
+    <>
+      <FontLoader/>
+      <div style={{position:"fixed",inset:0,background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)"}}>
+        {storageError&&<div role="alert" style={{padding:"8px 14px",background:"#40282A",color:DS.color.text,fontSize:12,lineHeight:1.4,flexShrink:0}}>{storageError}</div>}
+        {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished}/>}
+        {screen==="setup"&&<SetupScreen onStart={requestStart} onBack={()=>setScreen("home")}/>}
+        {screen==="game"&&gameState&&!showHistory&&!showTrumpPicker&&<GameScreen gameState={gameState} onAction={handleAction} onShowHistory={()=>setShowHistory(true)} onAbandon={()=>setScreen("home")}/>}
+        {screen==="game"&&gameState&&showTrumpPicker&&<TrumpSelector dealerName={dealer?.name||"Dealer"} onSelect={suit=>handleAction({type:"setTrump",suit})}/>}
+        {screen==="game"&&gameState&&showHistory&&!showTrumpPicker&&<HistoryScreen gameState={gameState} onClose={()=>setShowHistory(false)} onEdit={n=>{setEditingRound(n);setShowHistory(false);}}/>}
+        {screen==="summary"&&gameState&&<SummaryScreen gameState={gameState} onPlayAgain={()=>startGame(initGame(gameState.players,gameState.teams,gameState.seatOrder,gameState.initialSeatIdx,gameState.config))} onNewTeams={()=>setScreen("setup")} onHome={()=>setScreen("home")}/>}
+        <EditSheet visible={editingRound!==null} roundNumber={editingRound} gameState={gameState} onSave={handleEditSave} onClose={()=>setEditingRound(null)}/>
+        <Sheet visible={!!pendingGame} onClose={()=>setPendingGame(null)} title="Replace Saved Game?">
+          <UI style={{marginBottom:24}}>Starting this game will replace the previous saved game on this device.</UI>
+          <div style={{display:"flex",flexDirection:"column",gap:10}}><Btn label="Begin New Game" onClick={()=>startGame(pendingGame)}/><Btn label="Cancel" variant="secondary" onClick={()=>setPendingGame(null)}/></div>
+        </Sheet>
+      </div>
+    </>
   );
+
+
 }
