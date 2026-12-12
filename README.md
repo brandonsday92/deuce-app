@@ -31,3 +31,7 @@ The old GitHub version is preserved on `backup/pre-v21`. The V21 logic and a mob
 ## V23 — Mobile gameplay
 
 Compact phase-specific scorecard, fixed standings and primary action, clockwise bidding, first leader (ties resolved in bidding order), direct number picker, atomic two-side trick entry, compact setup and expandable history/results. Existing storage key, schema, scoring formula, and seating validation are unchanged. Large games or small screens may still scroll within the task area. V22 PWA installation and update behavior retained.
+
+## V24 — The Record
+
+Completed games are archived under `the_deuce_record_v1` on the same device, with stable game/profile IDs. Existing active-save key `the_deuce_v2` and schema remain unchanged except for optional identity/date metadata. The last surviving completed legacy game is imported with an unknown date; overwritten games cannot be recovered. Profile matching uses case-insensitive names; rename profiles through Players to preserve IDs. The Record provides variant filters, player/partnership/opponent W-L-D, charts, shareable recaps, and JSON backup/restore. Restore merges archives and retains local records on ID conflict; active-game replacement requires opt-in. Unreadable archives are protected from overwrite and can be exported as raw recovery data. No cross-device sync; browser storage can be cleared, so export backups regularly. PWA behavior and V23 gameplay layout are retained.

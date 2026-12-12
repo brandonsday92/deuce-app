@@ -163,6 +163,71 @@
       .number-grid {grid-template-columns:repeat(4,minmax(0,1fr));}
       .score-name {font-size:10px;}
     }
+
+    /* V24: optional local record; no changes to the gameplay screen. */
+    .home-record-links {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;}
+    .home-record-links button,.record-action,.returning-grid button {min-height:44px;padding:9px 12px;background:#111214;border:1px solid #51473A;color:#D9BA85;font:500 12px 'Inter',system-ui,sans-serif;cursor:pointer;}
+    .home-record-links button {text-transform:uppercase;letter-spacing:.08em;}
+    .record-action {width:100%;margin:4px 0;}
+    .record-action.primary {background:#282218;border-color:#C9A24E;}
+    .record-action:disabled,.returning-grid button:disabled,.home-record-links button:disabled {opacity:.45;cursor:default;}
+    .record-shell {display:flex;flex-direction:column;flex:1;min-height:0;color:#F4F2EC;}
+    .record-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #9F8455;background:#17181A;flex-shrink:0;}
+    .record-header h1,.record-panel h2 {font:32px/1.1 'Bebas Neue','Arial Narrow',sans-serif;color:#D9BA85;overflow-wrap:anywhere;}
+    .record-header small,.record-body small,.record-details small {color:#A7A9AC;font-size:11px;line-height:1.4;}
+    .record-header .record-action {width:auto;}
+    .record-tabs {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid #39342C;flex-shrink:0;}
+    .record-tabs button {min-height:44px;background:#111214;border:0;border-bottom:2px solid transparent;color:#A7A9AC;font:500 11px 'Inter',system-ui,sans-serif;cursor:pointer;padding:4px;}
+    .record-tabs button[aria-pressed=true] {color:#D9BA85;border-color:#C9A24E;}
+    .record-filter {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 12px;border-bottom:1px solid #39342C;color:#A7A9AC;font-size:12px;flex-shrink:0;}
+    .record-filter select {min-height:44px;max-width:70%;background:#17181A;color:#F4F2EC;border:1px solid #51473A;font:16px 'Inter',system-ui,sans-serif;padding:5px;}
+    .record-body {flex:1;padding:12px;}
+    .record-body p,.record-details p {font-size:13px;color:#A7A9AC;line-height:1.5;margin:8px 0;}
+    .record-body h3,.record-panel h3 {color:#D9BA85;font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:14px 0 8px;}
+    .record-panel,.record-game-card,.record-player-card {border:1px solid #39342C;background:#111214;padding:12px;margin:8px 0;overflow-wrap:anywhere;}
+    .record-panel strong {font-size:14px;font-weight:500;}
+    .record-panel h2 {margin:5px 0 12px;}
+    .record-grid {display:grid;gap:6px;margin:8px 0;}
+    .record-grid.three {grid-template-columns:repeat(3,minmax(0,1fr));}
+    .record-grid.two {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .record-metric {text-align:center;background:#17181A;border:1px solid #39342C;padding:8px 4px;min-width:0;}
+    .record-metric small {display:block;color:#A7A9AC;font-size:11px;}
+    .record-metric strong {display:block;color:#D9BA85;font-size:24px;line-height:1.3;overflow-wrap:anywhere;}
+    .record-stat-row {display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #262729;padding:9px 0;font-size:13px;overflow-wrap:anywhere;}
+    .record-stat-row span {flex:1;color:#A7A9AC;min-width:0;}
+    .record-stat-row strong {max-width:55%;text-align:right;color:#F4F2EC;min-width:0;}
+    .record-game-card,.record-player-card {width:100%;text-align:left;cursor:pointer;color:#F4F2EC;font:inherit;}
+    .record-game-card {display:grid;gap:5px;border-left:2px solid #9F8455;}
+    .record-game-card strong {color:#D9BA85;font-size:16px;}
+    .record-game-card > span {font-size:22px;font-weight:500;}
+    .record-game-card > span > span {float:right;color:#D9BA85;}
+    .record-player-card {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+    .record-player-card strong,.record-player-card small {display:block;}
+    .record-player-card b {font-size:23px;color:#D9BA85;}
+    .record-result {display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #39342C;}
+    .record-result strong,.record-result small {display:block;}
+    .record-result b {font-size:23px;color:#D9BA85;}
+    .record-details {border:1px solid #39342C;background:#111214;padding:0 10px;margin:8px 0;}
+    .record-details summary {min-height:44px;padding:12px 0;color:#D9BA85;font-size:13px;cursor:pointer;}
+    .record-chart {background:#0D0D0D;padding:8px 2px;}
+    .record-legend {display:flex;justify-content:center;gap:8px;flex-wrap:wrap;font-size:11px;}
+    .recent-results {display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;}
+    .recent-results span {width:23px;height:24px;display:grid;place-items:center;font-size:12px;background:#39342C;color:#F4F2EC;}
+    .recent-results .recent-W {background:#1E5B4A;}.recent-results .recent-L {background:#7B1E28;}
+    .record-form {display:flex;gap:8px;align-items:center;margin:8px 0;}
+    .record-form input,.record-panel textarea {min-width:0;flex:1;background:#17181A;color:#F4F2EC;border:1px solid #51473A;padding:10px;font:16px 'Inter',system-ui,sans-serif;min-height:44px;}
+    .record-form .record-action {width:auto;flex-shrink:0;}
+    .record-panel textarea {width:100%;resize:vertical;}
+    .record-file {display:block;margin-top:14px;font-size:13px;color:#A7A9AC;}
+    .record-file input {display:block;width:100%;min-height:44px;padding:8px 0;color:#F4F2EC;font-size:13px;}
+    .record-check {display:flex;align-items:center;gap:10px;min-height:44px;color:#F4F2EC;font-size:13px;}
+    .record-check input {width:20px;height:20px;flex-shrink:0;}
+    .record-error {background:#40282A;color:#F4F2EC;font-size:12px;line-height:1.4;padding:8px 12px;flex-shrink:0;}
+    .returning-players {margin:0 0 12px;}
+    .returning-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding-bottom:10px;}
+    .returning-grid button {overflow-wrap:anywhere;}
+    .compact-summary .recap-tools {margin-top:8px;}
+    @media(max-height:740px){.home-screen .home-facts{display:none;}.home-screen .home-hero{padding-block:14px;}.home-screen .wordmark strong{font-size:56px;}}
   </style>
 </head>
 <body>

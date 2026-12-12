@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { usePwa, AppUtilities } from "./pwa.jsx";
+import {RECORD_KEY,loadRecord,attachIdentity,archiveGame,renameProfile,addProfile,backupPayload,validateBackup,mergeBackup,displayName,normalizeName} from "./record.js";
+import {RecordScreen,ShareRecap,PerformanceDetails} from "./RecordScreen.jsx";
 
-// ─── DESIGN SYSTEM v23 ─────────────────────────────────────────────────────────
+// ─── DESIGN SYSTEM v24 ─────────────────────────────────────────────────────────
 const DS = {
   color: {
     bg:"#0D0D0D", bgSecondary:"#17181A", card:"#111214",
@@ -646,7 +648,7 @@ function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSe
 }
 
 // ─── HOME ─────────────────────────────────────────────────────────────────────
-function HomeScreen({onNewGame,onContinue,hasSaved,finished,pwa,canUpdate}){
+function HomeScreen({onNewGame,onContinue,hasSaved,finished,pwa,canUpdate,onRecord,onPlayers}){
   return (
     <div className="app-scroll app-centered home-screen" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"clamp(16px, 4dvh, 36px) 24px"}}>
       <div style={{width:"100%",maxWidth:360}}>
@@ -669,6 +671,7 @@ function HomeScreen({onNewGame,onContinue,hasSaved,finished,pwa,canUpdate}){
           </div>
         </FadeIn>
         <FadeIn delay={220}>
+          <div className="home-record-links"><button type="button" onClick={onRecord} disabled={pwa.updating}>The Record</button><button type="button" onClick={onPlayers} disabled={pwa.updating}>Players</button></div>
           <div className="home-facts">
             <div><EyeBrow>Players</EyeBrow><UI size={12}>2 · 3 · 4 · 6 · 8</UI></div>
             <div><EyeBrow>Rounds</EyeBrow><UI size={12}>Thirteen</UI></div>
@@ -683,7 +686,7 @@ function HomeScreen({onNewGame,onContinue,hasSaved,finished,pwa,canUpdate}){
 }
 
 // ─── SETUP ────────────────────────────────────────────────────────────────────
-function SetupScreen({onStart,onBack}){
+function SetupScreen({onStart,onBack,profiles=[]}){
   // Step 0: choose player count
   const [step,setStep]=useState("count");
   const [playerCount,setPlayerCount]=useState(4);
@@ -978,12 +981,13 @@ function SetupScreen({onStart,onBack}){
       {step==="players"&&(
         <FadeIn>
           <Display size={28} weight={400} style={{marginBottom:6}}>Players</Display>
-          <UI color={DS.color.textMuted} style={{marginBottom:36}}>Enter the name of each person at the table.</UI>
-          <div className="player-inputs">
+          <UI color={DS.color.textMuted} style={{marginBottom:36}}>Enter names or choose returning players.</UI>
+          {!!profiles.length&&<details className="record-details returning-players"><summary>Returning players · {profiles.length}</summary><div className="returning-grid">{profiles.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const already=activeNames.some(n=>normalizeName(n)===normalizeName(p.name));return <button key={p.id} type="button" disabled={already||activeNames.every(n=>n.trim())} onClick={()=>{const i=activeNames.findIndex(n=>!n.trim());if(i<0)return;setNames(old=>old.map((n,j)=>j===i?p.name:n));setErrors(old=>old.map((n,j)=>j===i?"":n));}}>{already?"✓ ":"+ "}{p.name}</button>})}</div></details>}
+           <div className="player-inputs">
             {activeNames.map((n,i)=>(
               <div key={i}>
                 <EyeBrow style={{marginBottom:8}}>Player {NUMERALS_ALL[i]}</EyeBrow>
-                <input value={n} onChange={e=>{const u=[...names];u[i]=e.target.value;setNames(u);const er=[...errors];er[i]="";setErrors(er);}} placeholder="Enter name" style={inputStyle(!!errors[i])}/>
+                <input value={n} onChange={e=>{const u=[...names];u[i]=e.target.value;setNames(u);const er=[...errors];er[i]="";setErrors(er);}} placeholder="Enter name" maxLength={500} style={inputStyle(!!errors[i])}/>
                 {errors[i]&&<div style={{fontFamily:DS.font.sans,fontSize:10,color:DS.color.negative,letterSpacing:"0.05em",marginTop:6}}>{errors[i]}</div>}
               </div>
             ))}
@@ -1248,7 +1252,7 @@ function EditSheet({visible,roundNumber,gameState,onSave,onClose}){
 }
 
 // ─── SUMMARY SCREEN ───────────────────────────────────────────────────────────
-function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
+function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome,record,onRecord}){
   const {players,teams,rounds,config}=gameState;
   const {totals,sorted,winner,margin,trickMargin,tied}=getResults(gameState);
   const totalTricks=tid=>totalTricksFor(rounds,tid);
@@ -1302,6 +1306,9 @@ function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
           <Btn label="Home" onClick={onHome} variant="ghost"/>
         </div>
       </FadeIn>
+      <ShareRecap game={gameState} record={record}/>
+      <PerformanceDetails game={gameState} record={record}/>
+      <button type="button" className="record-action" onClick={onRecord}>View The Record</button>
       <details className="summary-details"><summary>Score by round · 13 rounds</summary>
         <div style={{background:DS.color.card,border:`1px solid ${DS.color.border}`,marginBottom:28}}>
           <div style={{display:"flex",padding:"8px 14px",borderBottom:`1px solid ${DS.color.border}`,overflowX:"auto"}}>
@@ -1322,59 +1329,120 @@ function SummaryScreen({gameState,onPlayAgain,onNewTeams,onHome}){
 }
 
 // ─── ROOT ─────────────────────────────────────────────────────────────────────
+// Hydrate optional metadata without changing the established game schema.
+function loadV24(){
+  const active=loadGame(),stored=loadRecord({getItem:key=>localStorage.getItem(key)},migrateGame);
+  if(stored.error||!active.game)return {...active,record:stored.record,recordError:stored.error};
+  try{
+    const identified=attachIdentity(stored.record,active.game);
+    return {...active,game:identified.game,record:archiveGame(identified.record,identified.game),recordError:null};
+  }catch(e){return {...active,record:stored.record,recordError:"Could not associate the current game with player records. Existing saves are intact. "+e.message};}
+}
 export default function TheDeuceApp(){
-  const [loaded]=useState(loadGame);
-  const [screen,setScreen]=useState("home");
+  const [loaded]=useState(loadV24);
+  const [screen,setScreen]=useState("home"),[recordTab,setRecordTab]=useState("Overview");
   const [gameState,setGameState]=useState(loaded.game);
   const gameRef=useRef(loaded.game);
+  const [record,setRecord]=useState(loaded.record),recordRef=useRef(loaded.record);
+  const [recordError,setRecordError]=useState(loaded.recordError);
+  const recordBlocked=!!loaded.recordError;
   const [storageError,setStorageError]=useState(loaded.error);
   const [showHistory,setShowHistory]=useState(false);
   const [editingRound,setEditingRound]=useState(null);
   const [pendingGame,setPendingGame]=useState(null);
   const pwa=usePwa();
-  const saveAndSet=useCallback(next=>{
-    gameRef.current=next;
-    setGameState(next);
-    setStorageError(saveGame(next)?null:"Browser storage is unavailable. Your game is in memory only; do not close or refresh this page.");
+  const initialized=useRef(false);
+  const persistRecord=next=>{
+    if(recordBlocked)throw Error("The Record is unreadable. Export recovery data before attempting repairs.");
+    try{localStorage.setItem(RECORD_KEY,JSON.stringify(next));}
+    catch{throw Error("The Record could not be saved. Free browser storage or export a backup. Your previous data was not deleted.");}
+    recordRef.current=next;setRecord(next);setRecordError(null);
+  };
+  useEffect(()=>{
+    if(initialized.current)return;initialized.current=true;
+    if(recordBlocked||!loaded.game)return;
+    try{persistRecord(loaded.record);if(!saveGame(loaded.game))setStorageError("The active save could not be updated. Existing browser data was not deleted.");}
+    catch(e){setRecordError(e.message);}
   },[]);
-  const startGame=next=>{saveAndSet(next);setPendingGame(null);setShowHistory(false);setEditingRound(null);setScreen("game");};
+  const saveAndSet=next=>{
+    const previous=gameRef.current;
+    if(isFinished(next)&&!isFinished(previous))next={...next,completedAt:new Date().toISOString()};
+    if(isFinished(next)&&!recordBlocked){
+      try{const prepared=attachIdentity(recordRef.current,next);next=prepared.game;persistRecord(archiveGame(prepared.record,next));}
+      catch(e){setRecordError(e.message);}
+    }
+    gameRef.current=next;setGameState(next);
+    setStorageError(saveGame(next)?null:"Browser storage is unavailable. Your game is in memory only; do not close or refresh this page.");
+  };
+  const startGame=next=>{
+    try{
+      let base=recordRef.current;
+      if(isFinished(gameRef.current)){const previous=attachIdentity(base,gameRef.current);base=archiveGame(previous.record,previous.game);}
+      const players=next.players.map(p=>({...p,name:p.profileId?displayName(base,p.profileId,p.name):p.name}));
+      const teams=next.config.individual?next.teams.map(t=>({...t,name:players.find(p=>p.id===t.playerIds[0]).name})):next.teams;
+      const identified=attachIdentity(base,{...next,players,teams},{fresh:true});
+      // Archive the last completed game before permitting replacement.
+      persistRecord(identified.record);
+      saveAndSet(identified.game);setPendingGame(null);setShowHistory(false);setEditingRound(null);setScreen("game");
+    }catch(e){setRecordError(e.message);}
+  };
   const requestStart=(players,teams,seatOrder,initialSeatIdx,config)=>{
     const next=initGame(players,teams,seatOrder,initialSeatIdx,config);
-    // Preserve the previous save until the user actually begins a replacement.
-    if((gameRef.current&&!isFinished(gameRef.current))||(!gameRef.current&&loaded.error))setPendingGame(next);
-    else startGame(next);
+    if((gameRef.current&&!isFinished(gameRef.current))||(!gameRef.current&&loaded.error))setPendingGame(next);else startGame(next);
   };
   const handleAction=action=>{
     const current=gameRef.current;if(!current)return;
     if(action.type==="nextRound"&&isFinished(current)){setScreen("summary");return;}
-    const next=applyGameAction(current,action);
-    if(next!==current)saveAndSet(next);
+    const next=applyGameAction(current,action);if(next!==current)saveAndSet(next);
   };
-  const handleEditSave=(roundNumber,bids,tricks)=>{
-    handleAction({type:"editRound",roundNumber,bids,tricks});setEditingRound(null);
+  const handleEditSave=(roundNumber,bids,tricks)=>{handleAction({type:"editRound",roundNumber,bids,tricks});setEditingRound(null);};
+  const openRecord=(tab="Overview")=>{setRecordTab(tab);setScreen("record");};
+  const exportBackup=()=>{
+    let payload;
+    if(recordBlocked){payload={format:"the-deuce-raw-recovery",record:localStorage.getItem(RECORD_KEY),active:localStorage.getItem(SAVE_KEY)};}
+    else{payload=backupPayload(recordRef.current,gameRef.current);if(loaded.error&&!gameRef.current)payload.unreadableActive=localStorage.getItem(SAVE_KEY);}
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="the-deuce-"+(recordBlocked?"recovery":"backup")+"-"+new Date().toISOString().slice(0,10)+".json";
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   };
-  const finished=isFinished(gameState);
-  const showTrumpPicker=needsTrump(gameState);
+  const restoreBackup=(raw,replaceActive)=>{
+    const incoming=validateBackup(raw,migrateGame);
+    let base=recordRef.current;
+    if(isFinished(gameRef.current)){const previous=attachIdentity(base,gameRef.current);base=archiveGame(previous.record,previous.game);}
+    const merged=mergeBackup(base,incoming);
+    let nextRecord=merged.record,nextActive=null;
+    if(merged.active&&(replaceActive||(!gameRef.current&&!loaded.error))){
+      const prepared=attachIdentity(nextRecord,merged.active);nextActive=prepared.game;
+      nextRecord=archiveGame(prepared.record,nextActive);
+    }
+    persistRecord(nextRecord);
+    if(nextActive){
+      if(!saveGame(nextActive))return "Archive merged ("+merged.added+" new games), but active game could not be restored. Your previous active save is unchanged.";
+      gameRef.current=nextActive;setGameState(nextActive);setStorageError(null);setShowHistory(false);setEditingRound(null);
+    }
+    return "Restored "+merged.added+" new game"+(merged.added===1?"":"s")+". Existing records kept; duplicate IDs skipped."+(nextActive?" Saved game restored.":" Saved game unchanged.");
+  };
+  const finished=isFinished(gameState),showTrumpPicker=needsTrump(gameState);
   const dealer=gameState?getDealerForRound(gameState.seatOrder,gameState.players,gameState.initialSeatIdx,gameState.currentRound):null;
-  return (
-    <>
-      <FontLoader/>
-      <div className="app-shell" style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
-        {storageError&&<div role="alert" style={{padding:"8px 14px",background:"#40282A",color:DS.color.text,fontSize:12,lineHeight:1.4,flexShrink:0}}>{storageError}</div>}
-        {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished} pwa={pwa} canUpdate={!storageError}/>}
-        {screen==="setup"&&<SetupScreen onStart={requestStart} onBack={()=>setScreen("home")}/>}
-        {screen==="game"&&gameState&&!showHistory&&!showTrumpPicker&&<GameScreen gameState={gameState} onAction={handleAction} onShowHistory={()=>setShowHistory(true)} onAbandon={()=>setScreen("home")}/>}
-        {screen==="game"&&gameState&&showTrumpPicker&&<TrumpSelector dealerName={dealer?.name||"Dealer"} onSelect={suit=>handleAction({type:"setTrump",suit})}/>}
-        {screen==="game"&&gameState&&showHistory&&!showTrumpPicker&&<HistoryScreen gameState={gameState} onClose={()=>setShowHistory(false)} onEdit={n=>{setEditingRound(n);setShowHistory(false);}}/>}
-        {screen==="summary"&&gameState&&<SummaryScreen gameState={gameState} onPlayAgain={()=>startGame(initGame(gameState.players,gameState.teams,gameState.seatOrder,gameState.initialSeatIdx,gameState.config))} onNewTeams={()=>setScreen("setup")} onHome={()=>setScreen("home")}/>}
-        <EditSheet visible={editingRound!==null} roundNumber={editingRound} gameState={gameState} onSave={handleEditSave} onClose={()=>setEditingRound(null)}/>
-        <Sheet visible={!!pendingGame} onClose={()=>setPendingGame(null)} title="Replace Saved Game?">
-          <UI style={{marginBottom:24}}>Starting this game will replace the previous saved game on this device.</UI>
-          <div style={{display:"flex",flexDirection:"column",gap:10}}><Btn label="Begin New Game" onClick={()=>startGame(pendingGame)}/><Btn label="Cancel" variant="secondary" onClick={()=>setPendingGame(null)}/></div>
-        </Sheet>
-      </div>
-    </>
-  );
-
-
+  return <>
+    <FontLoader/>
+    <div className="app-shell" style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
+      {storageError&&<div role="alert" className="record-error">{storageError}</div>}
+      {recordError&&screen!=="record"&&<div role="alert" className="record-error">{recordError}</div>}
+      {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished} pwa={pwa} canUpdate={!storageError&&!recordError} onRecord={()=>openRecord()} onPlayers={()=>openRecord("Players")}/>}
+      {screen==="setup"&&<SetupScreen onStart={requestStart} onBack={()=>setScreen("home")} profiles={record.profiles}/>}
+      {screen==="game"&&gameState&&!showHistory&&!showTrumpPicker&&<GameScreen gameState={gameState} onAction={handleAction} onShowHistory={()=>setShowHistory(true)} onAbandon={()=>setScreen("home")}/>}
+      {screen==="game"&&gameState&&showTrumpPicker&&<TrumpSelector dealerName={dealer?.name||"Dealer"} onSelect={suit=>handleAction({type:"setTrump",suit})}/>}
+      {screen==="game"&&gameState&&showHistory&&!showTrumpPicker&&<HistoryScreen gameState={gameState} onClose={()=>setShowHistory(false)} onEdit={n=>{setEditingRound(n);setShowHistory(false);}}/>}
+      {screen==="summary"&&gameState&&<SummaryScreen gameState={gameState} onPlayAgain={()=>startGame(initGame(gameState.players,gameState.teams,gameState.seatOrder,gameState.initialSeatIdx,gameState.config))} onNewTeams={()=>setScreen("setup")} onHome={()=>setScreen("home")} record={record} onRecord={()=>openRecord("Games")}/>}
+      {screen==="record"&&<RecordScreen record={record} initialTab={recordTab} onBack={()=>setScreen("home")} onRename={(id,name)=>persistRecord(renameProfile(recordRef.current,id,name))} onAdd={name=>persistRecord(addProfile(recordRef.current,name))} onExport={exportBackup} onRestore={restoreBackup} hasActive={!!gameState} error={recordError} blocked={recordBlocked}/>}
+      <EditSheet visible={editingRound!==null} roundNumber={editingRound} gameState={gameState} onSave={handleEditSave} onClose={()=>setEditingRound(null)}/>
+      <Sheet visible={!!pendingGame} onClose={()=>setPendingGame(null)} title="Replace Saved Game?">
+        <UI style={{marginBottom:24}}>Starting this game will replace the unfinished saved game on this device. Completed games are archived separately.</UI>
+        {recordError&&<UI color={DS.color.negative} style={{marginBottom:12}}>{recordError}</UI>}
+        <div style={{display:"flex",flexDirection:"column",gap:10}}><Btn label="Begin New Game" onClick={()=>startGame(pendingGame)}/><Btn label="Cancel" variant="secondary" onClick={()=>setPendingGame(null)}/></div>
+      </Sheet>
+    </div>
+  </>;
 }
