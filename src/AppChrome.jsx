@@ -29,3 +29,35 @@ export function NativeSheet({onClose,title,children}){
 }
 export const LAST_VIEW_KEY="the_deuce_last_view_v1";
 export function launchView(game,finished,storage){if(!game||finished)return "home";try{return storage.getItem(LAST_VIEW_KEY)==="game"?"game":"home";}catch{return "home";}}
+
+// Older iOS Home Screen installs may expose a viewport exactly one status bar
+// shorter than the screen (WebKit #313800). Only enable the full-document-height
+// workaround for that specific geometry; do not expand into browser chrome.
+export function hasLegacyIosGap({installed,screenWidth,screenHeight,width,height,top,scale=1}){
+ const gap=screenHeight-height;
+ return installed&&screenHeight>screenWidth&&Math.abs(screenWidth-width)<=4&&Math.abs(scale-1)<.02&&top>=20&&gap>=20&&Math.abs(gap-top)<=8;
+}
+export function useIosViewportDiagnostic(){
+ const [info,setInfo]=React.useState(null);
+ useEffect(()=>{
+   if(navigator.standalone!==true)return;
+   const root=document.documentElement;
+   const measure=()=>{
+     const shell=document.querySelector(".app-shell");
+     if(!shell)return null;
+     const style=getComputedStyle(shell),vv=window.visualViewport;
+     // Top inset of the shell is always the actual CSS safe-area top; a
+     // separate probe reads the bottom inset even when the tab bar is hidden.
+     const probe=document.createElement("div");probe.style.cssText="position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom, 0px)";document.body.appendChild(probe);
+     const bottom=parseFloat(getComputedStyle(probe).paddingBottom)||0;probe.remove();
+     return {installed:true,screenWidth:screen.width,screenHeight:screen.height,width:innerWidth,height:innerHeight,visualHeight:Math.round(vv?.height??innerHeight),top:parseFloat(style.paddingTop)||0,bottom,scale:vv?.scale??1,workaround:root.classList.contains("ios-pwa-legacy-viewport")};
+   };
+   const initial=measure();
+   if(initial&&hasLegacyIosGap(initial))root.classList.add("ios-pwa-legacy-viewport");
+   const sync=()=>{const next=measure();if(next)setInfo(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);};
+   sync();const timer=setTimeout(sync,1400);
+   window.addEventListener("resize",sync);window.addEventListener("pageshow",sync);window.visualViewport?.addEventListener("resize",sync);
+   return()=>{clearTimeout(timer);window.removeEventListener("resize",sync);window.removeEventListener("pageshow",sync);window.visualViewport?.removeEventListener("resize",sync);root.classList.remove("ios-pwa-legacy-viewport");};
+ },[]);
+ return info;
+}

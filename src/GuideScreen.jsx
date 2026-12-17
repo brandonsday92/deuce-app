@@ -53,7 +53,7 @@ export function GuideScreen({initialTab="Rules",onBack,onStart,startLabel,scoreF
  {tab==="Score"&&<Calculator scoreFn={scoreFn} game={game}/>}
  </div></section>;
 }
-export function SettingsScreen({prefs,onPrefs,onBack,onBackup,pwa,canUpdate,gameCount,profileCount}){
+export function SettingsScreen({viewportInfo,prefs,onPrefs,onBack,onBackup,pwa,canUpdate,gameCount,profileCount}){
  const [message,setMessage]=useState("");
  const toggle=key=>{try{onPrefs({...prefs,[key]:!prefs[key]});setMessage("Preference saved.");}catch(e){setMessage(e.message);}};
  return <section className="app-panel guide-shell"><header className="guide-header"><div><h1>Settings</h1></div>{onBack&&<Action onClick={onBack}>Home</Action>}</header><div className="app-scroll guide-body">
@@ -61,6 +61,7 @@ export function SettingsScreen({prefs,onPrefs,onBack,onBackup,pwa,canUpdate,game
  <label className="guide-toggle"><div><strong>Larger rulebook text</strong><p>Make rules and teaching screens easier to read without enlarging gameplay panels.</p></div><input type="checkbox" checked={prefs.largeReference} onChange={()=>toggle("largeReference")}/></label><p role="status">{message}</p>
  <h3>Your data</h3><div className="guide-highlight"><strong>{gameCount} archived games · {profileCount} profiles</strong><p>Data is stored on this device, not in an account. Export a JSON backup to protect it or move it to another device.</p><Action primary onClick={onBackup} disabled={pwa.updating}>Backup & restore</Action></div>
  <h3>Application</h3><p>Version {VERSION} · {pwa.standalone?"Installed app":"Browser"} · {!pwa.online?(pwa.offlineReady?"Offline · ready to play":"Offline · setup incomplete"):(pwa.offlineReady?"Offline ready":"Online play")}</p><AppUtilities pwa={pwa} canUpdate={canUpdate}/>
+ {viewportInfo&&<details className="guide-block"><summary>Display diagnostics</summary><p>Screen: {viewportInfo.screenWidth} × {viewportInfo.screenHeight} points<br/>App viewport: {viewportInfo.width} × {viewportInfo.height} points<br/>Visible height: {viewportInfo.visualHeight} points<br/>Safe insets: top {viewportInfo.top}, bottom {viewportInfo.bottom}<br/>Legacy viewport workaround: {viewportInfo.workaround?"active":"not needed"}</p></details>}
  <h3>About The Deuce</h3><div className="guide-highlight"><img src="/icon.svg" alt="The Deuce coin" width="64" height="64"/><h2>THE DEUCE</h2><p>A premium trick-taking card game with four geometric sigils, a 52-card deck and thirteen rounds. Strategy is Beautiful.</p><p>This companion scores the physical game, teaches its rules, and records your group's results. No account required.</p></div>
  </div></section>;
 }

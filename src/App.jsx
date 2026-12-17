@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { usePwa, AppUtilities } from "./pwa.jsx";
-import {AppIcon,BottomNav,NativeSheet,LAST_VIEW_KEY,launchView} from "./AppChrome.jsx";
+import {AppIcon,BottomNav,NativeSheet,LAST_VIEW_KEY,launchView,useIosViewportDiagnostic} from "./AppChrome.jsx";
 import {GuideScreen,QuickReference,SettingsScreen} from "./GuideScreen.jsx";
 import {PREF_KEY,readPrefs} from "./rules.js";
 import {RECORD_KEY,loadRecord,attachIdentity,archiveGame,renameProfile,addProfile,backupPayload,validateBackup,mergeBackup,displayName,normalizeName} from "./record.js";
@@ -1337,6 +1337,7 @@ export default function TheDeuceApp(){
   const [editingRound,setEditingRound]=useState(null);
   const [pendingGame,setPendingGame]=useState(null);
   const pwa=usePwa();
+  const viewportInfo=useIosViewportDiagnostic();
   const [prefs,setPrefs]=useState(()=>readPrefs({getItem:key=>localStorage.getItem(key)}));
   const [guideMode,setGuideMode]=useState(null);
   const guideDialog=useRef(null);
@@ -1436,7 +1437,7 @@ export default function TheDeuceApp(){
       {screen==="game"&&gameState&&showHistory&&!showTrumpPicker&&<HistoryScreen gameState={gameState} onClose={()=>setShowHistory(false)} onEdit={n=>{setEditingRound(n);setShowHistory(false);}}/>}
       {screen==="summary"&&gameState&&<SummaryScreen gameState={gameState} onPlayAgain={()=>startGame(initGame(gameState.players,gameState.teams,gameState.seatOrder,gameState.initialSeatIdx,gameState.config))} onNewTeams={()=>setScreen("setup")} onHome={()=>setScreen("home")} record={record} onRecord={()=>openRecord("Games")}/>}
       {(screen==="record"||screen==="players")&&<RecordScreen key={recordTab} record={record} initialTab={recordTab} playersOnly={screen==="players"} onRename={(id,name)=>persistRecord(renameProfile(recordRef.current,id,name))} onAdd={name=>persistRecord(addProfile(recordRef.current,name))} onExport={exportBackup} onRestore={restoreBackup} hasActive={!!gameState} error={recordError} blocked={recordBlocked}/>}
-      {screen==="settings"&&<SettingsScreen prefs={prefs} onPrefs={changePrefs} onBackup={()=>openRecord("Backup")} pwa={pwa} canUpdate={!storageError&&!recordError} gameCount={record.games.length} profileCount={record.profiles.length}/>}
+      {screen==="settings"&&<SettingsScreen viewportInfo={viewportInfo} prefs={prefs} onPrefs={changePrefs} onBackup={()=>openRecord("Backup")} pwa={pwa} canUpdate={!storageError&&!recordError} gameCount={record.games.length} profileCount={record.profiles.length}/>}
       {screen==="guide"&&<GuideScreen onStart={()=>setScreen("setup")} scoreFn={calcRoundScore} game={null} suits={SUITS} Sigil={Sigil}/>}
       </div>
       {showTabs&&<BottomNav screen={screen} onNavigate={navigate} disabled={pwa.updating}/>}
