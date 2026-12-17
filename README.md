@@ -46,3 +46,5 @@ Five persistent app sections (Home, Record, Players, Guide, Settings) sit outsid
 
 ### V26.0.3 — iPhone standalone viewport
 Removed the deprecated translucent status-bar meta tag for new installs. For existing iOS installations, try the full-document-height workaround only when the missing height matches the top inset (WebKit issue 313800). Interactive content stays anchored to the actual viewport. Settings includes opt-in display diagnostics in installed iOS mode. Because iOS can store status-bar behavior at installation, some affected devices may need to re-add the app after exporting a verified backup.
+
+V26.0.4 reevaluates the legacy viewport on delayed startup measurements, resize, and app resume. A fresh Home Screen installation can be created under a distinct name to test the updated metadata without deleting the old installation.

@@ -33,9 +33,9 @@ export function launchView(game,finished,storage){if(!game||finished)return "hom
 // Older iOS Home Screen installs may expose a viewport exactly one status bar
 // shorter than the screen (WebKit #313800). Only enable the full-document-height
 // workaround for that specific geometry; do not expand into browser chrome.
-export function hasLegacyIosGap({installed,screenWidth,screenHeight,width,height,top,scale=1}){
+export function hasLegacyIosGap({installed,screenWidth,screenHeight,width,height,top}){
  const gap=screenHeight-height;
- return installed&&screenHeight>screenWidth&&Math.abs(screenWidth-width)<=4&&Math.abs(scale-1)<.02&&top>=20&&gap>=20&&Math.abs(gap-top)<=8;
+ return installed&&screenHeight>screenWidth&&Math.abs(screenWidth-width)<=4&&top>=20&&gap>=20&&Math.abs(gap-top)<=8;
 }
 export function useIosViewportDiagnostic(){
  const [info,setInfo]=React.useState(null);
@@ -52,12 +52,19 @@ export function useIosViewportDiagnostic(){
      const bottom=parseFloat(getComputedStyle(probe).paddingBottom)||0;probe.remove();
      return {installed:true,screenWidth:screen.width,screenHeight:screen.height,width:innerWidth,height:innerHeight,visualHeight:Math.round(vv?.height??innerHeight),top:parseFloat(style.paddingTop)||0,bottom,scale:vv?.scale??1,workaround:root.classList.contains("ios-pwa-legacy-viewport")};
    };
-   const initial=measure();
-   if(initial&&hasLegacyIosGap(initial))root.classList.add("ios-pwa-legacy-viewport");
-   const sync=()=>{const next=measure();if(next)setInfo(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);};
-   sync();const timer=setTimeout(sync,1400);
-   window.addEventListener("resize",sync);window.addEventListener("pageshow",sync);window.visualViewport?.addEventListener("resize",sync);
-   return()=>{clearTimeout(timer);window.removeEventListener("resize",sync);window.removeEventListener("pageshow",sync);window.visualViewport?.removeEventListener("resize",sync);root.classList.remove("ios-pwa-legacy-viewport");};
+   const sync=()=>{
+     const next=measure();if(!next)return;
+     // The clipped geometry or CSS safe insets may appear after the first render.
+     // Recognize it on every measurement, and keep the workaround on once applied.
+     next.gapDetected=hasLegacyIosGap(next);
+     if(next.gapDetected&&!next.workaround){
+       root.classList.add("ios-pwa-legacy-viewport");next.workaround=true;
+     }
+     setInfo(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
+   };
+   sync();const timers=[100,500,1400,3000,6000].map(ms=>setTimeout(sync,ms));
+   window.addEventListener("resize",sync);window.addEventListener("pageshow",sync);document.addEventListener("visibilitychange",sync);window.visualViewport?.addEventListener("resize",sync);
+   return()=>{timers.forEach(clearTimeout);window.removeEventListener("resize",sync);window.removeEventListener("pageshow",sync);document.removeEventListener("visibilitychange",sync);window.visualViewport?.removeEventListener("resize",sync);root.classList.remove("ios-pwa-legacy-viewport");};
  },[]);
  return info;
 }
