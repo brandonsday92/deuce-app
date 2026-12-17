@@ -1424,7 +1424,7 @@ export default function TheDeuceApp(){
   const normalView=screen==="game"?(showHistory?"history":showTrumpPicker?"trump":"game"):screen;
   return <>
     <FontLoader/>
-    <div className={"app-shell"+(prefs.reducedMotion?" reduce-motion":"")+(prefs.largeReference?" large-reference":"")} style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
+    <div className={"app-shell"+(prefs.reducedMotion?" reduce-motion":"")+(prefs.largeReference?" large-reference":"")} style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:showTabs?0:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
       {storageError&&<div role="alert" className="record-error">{storageError}</div>}
       {recordError&&screen!=="record"&&screen!=="players"&&<div role="alert" className="record-error">{recordError}</div>}
       <div className="app-page" key={normalView}>
