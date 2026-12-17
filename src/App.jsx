@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { usePwa, AppUtilities } from "./pwa.jsx";
+import {AppIcon,BottomNav,NativeSheet,LAST_VIEW_KEY,launchView} from "./AppChrome.jsx";
 import {GuideScreen,QuickReference,SettingsScreen} from "./GuideScreen.jsx";
 import {PREF_KEY,readPrefs} from "./rules.js";
 import {RECORD_KEY,loadRecord,attachIdentity,archiveGame,renameProfile,addProfile,backupPayload,validateBackup,mergeBackup,displayName,normalizeName} from "./record.js";
 import {RecordScreen,ShareRecap,PerformanceDetails} from "./RecordScreen.jsx";
 
-// ─── DESIGN SYSTEM v25 ─────────────────────────────────────────────────────────
+// ─── DESIGN SYSTEM v26 ─────────────────────────────────────────────────────────
 const DS = {
   color: {
     bg:"#0D0D0D", bgSecondary:"#17181A", card:"#111214",
@@ -261,8 +262,7 @@ function FadeIn({children,delay=0,style}){
 }
 
 function Sheet({visible,onClose,title,children}){
-  if(!visible)return null;
-  return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center",backdropFilter:"blur(2px)"}} onClick={onClose}><div className="app-scroll" style={{background:DS.color.bgSecondary,width:"100%",maxWidth:480,maxHeight:"min(88vh, 88dvh)",overflowY:"auto",borderTop:`1px solid ${DS.color.border}`,padding:"0 28px 48px"}} onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",padding:"16px 0 24px"}}><div style={{width:32,height:1,background:DS.color.border}}/></div>{title&&<><Display size={22} weight={400} style={{marginBottom:8}}>{title}</Display><Rule style={{marginBottom:24}}/></>}{children}</div></div>;
+  return visible?<NativeSheet onClose={onClose} title={title}>{children}</NativeSheet>:null;
 }
 
 function PrecisionBar({entered,required}){
@@ -274,7 +274,7 @@ function PrecisionBar({entered,required}){
 }
 
 // ─── TRUMP SELECTOR (Round 13, 4-player only) ─────────────────────────────────
-function TrumpSelector({dealerName, onSelect, onRules}){
+function TrumpSelector({dealerName, onSelect, onRules, onExit}){
   const [selected, setSelected] = useState(null);
   return (
     <div className="app-scroll app-centered" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"40px 28px"}}>
@@ -304,6 +304,7 @@ function TrumpSelector({dealerName, onSelect, onRules}){
         </div>
         <Btn label="Confirm Trump" onClick={()=>selected&&onSelect(selected)} disabled={!selected}/><button type="button" className="guide-action" onClick={onRules}>Trump rules</button>
       </FadeIn>
+      <button type="button" className="native-secondary" onClick={onExit}>Save &amp; exit</button>
     </div>
   );
 }
@@ -650,47 +651,28 @@ function SeatingChart({playerCount, seats, teams, names, dealerSeatIdx, onSwapSe
 }
 
 // ─── HOME ─────────────────────────────────────────────────────────────────────
-function HomeScreen({onNewGame,onContinue,hasSaved,finished,pwa,canUpdate,onRecord,onPlayers,onRules,onSettings}){
-  return (
-    <div className="app-scroll app-centered home-screen" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",padding:"clamp(16px, 4dvh, 36px) 24px"}}>
-      <div style={{width:"100%",maxWidth:360}}>
-        <FadeIn>
-          <div className="ceremonial home-hero">
-            <div className="deco-corners" aria-hidden="true"/>
-            <EyeBrow color={DS.color.brass} style={{textAlign:"center",marginBottom:16}}>A Premium Trick-Taking Game</EyeBrow>
-            <h1 className="wordmark"><span>THE</span><strong>DEUCE</strong></h1>
-            <div className="gold-rule" aria-hidden="true"/>
-            <div style={{display:"flex",justifyContent:"center",gap:18,alignItems:"center",margin:"20px 0"}}>
-              {Object.keys(SUIT_INFO).map(which=><Sigil key={which} which={which} size={23}/>)}
-            </div>
-            <EyeBrow color={DS.color.textSecondary} style={{textAlign:"center",letterSpacing:"0.16em"}}>Four Sigils. One Title.</EyeBrow>
-          </div>
-        </FadeIn>
-        <FadeIn delay={120}>
-          <div style={{display:"flex",flexDirection:"column",gap:10,marginTop:24}}>
-            <Btn label="New Game" onClick={onNewGame} disabled={pwa.updating}/>
-            {hasSaved&&<Btn label={finished?"View Last Results":"Continue Game"} onClick={onContinue} variant="secondary" disabled={pwa.updating}/>}
-          </div>
-        </FadeIn>
-        <FadeIn delay={220}>
-          <div className="home-record-links"><button type="button" onClick={onRecord} disabled={pwa.updating}>The Record</button><button type="button" onClick={onPlayers} disabled={pwa.updating}>Players</button><button type="button" onClick={onRules} disabled={pwa.updating}>Rulebook</button><button type="button" onClick={onSettings} disabled={pwa.updating}>Settings</button></div>
-          <div className="home-facts">
-            <div><EyeBrow>Players</EyeBrow><UI size={12}>2 · 3 · 4 · 6 · 8</UI></div>
-            <div><EyeBrow>Rounds</EyeBrow><UI size={12}>Thirteen</UI></div>
-            <div><EyeBrow>Scoring</EyeBrow><UI size={12}>Classic</UI></div>
-          </div>
-          <EyeBrow color={DS.color.brass} style={{textAlign:"center",margin:"20px 0 12px",letterSpacing:"0.1em"}}>Strategy is Beautiful.</EyeBrow>
-          <AppUtilities pwa={pwa} canUpdate={canUpdate}/>
-        </FadeIn>
-      </div>
-    </div>
-  );
+function HomeScreen({onNewGame,onContinue,game,finished,pwa,canUpdate,record}){
+  const active=game&&!finished,round=game?.rounds[game.currentRound-1];
+  const stage=round?.phase==="bidding"?"Bidding":round?.phase==="tricks"?"Recording tricks":"Round results";
+  return <main className="app-scroll native-home">
+    <header className="home-brand">
+      <img src="/icon.svg" width="96" height="96" alt=""/>
+      <h1 className="wordmark"><span>THE</span><strong>DEUCE</strong></h1>
+      <div className="home-sigils" aria-hidden="true">{Object.keys(SUIT_INFO).map(which=><Sigil key={which} which={which} size={21}/>)}</div>
+    </header>
+    <section className="home-actions" aria-label="Play">
+      {active?<><div className="resume-meta"><span className="live-dot"/> GAME IN PROGRESS</div><h2>Back to the table.</h2><p>{game.players.length} players · Round {game.currentRound} of 13 · {stage}</p><button type="button" className="native-primary" onClick={onContinue} disabled={pwa.updating}><AppIcon name="play" size={18}/> Resume game <AppIcon name="arrow" size={17}/></button><button type="button" className="native-secondary" onClick={onNewGame} disabled={pwa.updating}><AppIcon name="plus" size={18}/> New game</button></>:<><h2>Ready to play?</h2><p>Start a game with 2, 3, 4, 6 or 8 players.</p><button type="button" className="native-primary" onClick={onNewGame} disabled={pwa.updating}><AppIcon name="plus" size={19}/> New game <AppIcon name="arrow" size={17}/></button>{game&&<button type="button" className="native-secondary" onClick={onContinue} disabled={pwa.updating}>View last results <AppIcon name="arrow" size={17}/></button>}</>}
+    </section>
+    <section className="home-metrics" aria-label="Your record"><div><span>Games played</span><strong>{record.games.length}</strong></div><div><span>Players</span><strong>{record.profiles.length}</strong></div></section>
+    <AppUtilities pwa={pwa} canUpdate={canUpdate}/>
+  </main>;
 }
 
 // ─── SETUP ────────────────────────────────────────────────────────────────────
 function SetupScreen({onStart,onBack,profiles=[]}){
   // Step 0: choose player count
   const [step,setStep]=useState("count");
+  const [returningOpen,setReturningOpen]=useState(false);
   const [playerCount,setPlayerCount]=useState(4);
   const [sixStructure,setSixStructure]=useState("3teams"); // "3teams"|"2teams"
   const config=getVariantConfig(playerCount,sixStructure);
@@ -984,7 +966,7 @@ function SetupScreen({onStart,onBack,profiles=[]}){
         <FadeIn>
           <Display size={28} weight={400} style={{marginBottom:6}}>Players</Display>
           <UI color={DS.color.textMuted} style={{marginBottom:36}}>Enter names or choose returning players.</UI>
-          {!!profiles.length&&<details className="record-details returning-players"><summary>Returning players · {profiles.length}</summary><div className="returning-grid">{profiles.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const already=activeNames.some(n=>normalizeName(n)===normalizeName(p.name));return <button key={p.id} type="button" disabled={already||activeNames.every(n=>n.trim())} onClick={()=>{const i=activeNames.findIndex(n=>!n.trim());if(i<0)return;setNames(old=>old.map((n,j)=>j===i?p.name:n));setErrors(old=>old.map((n,j)=>j===i?"":n));}}>{already?"✓ ":"+ "}{p.name}</button>})}</div></details>}
+          {!!profiles.length&&<><button type="button" className="native-secondary roster-trigger" onClick={()=>setReturningOpen(true)}>Returning players · {profiles.length} <AppIcon name="arrow" size={16}/></button><Sheet visible={returningOpen} onClose={()=>setReturningOpen(false)} title="Returning players"><p className="roster-hint">Tap a name to fill the next empty seat.</p><div className="returning-grid">{profiles.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const already=activeNames.some(n=>normalizeName(n)===normalizeName(p.name));return <button key={p.id} type="button" disabled={already||activeNames.every(n=>n.trim())} onClick={()=>{const i=activeNames.findIndex(n=>!n.trim());if(i<0)return;setNames(old=>old.map((n,j)=>j===i?p.name:n));setErrors(old=>old.map((n,j)=>j===i?"":n));}}>{already?"✓ ":"+ "}{p.name}</button>})}</div><Btn label="Done" onClick={()=>setReturningOpen(false)}/></Sheet></>}
            <div className="player-inputs">
             {activeNames.map((n,i)=>(
               <div key={i}>
@@ -1343,7 +1325,8 @@ function loadV24(){
 }
 export default function TheDeuceApp(){
   const [loaded]=useState(loadV24);
-  const [screen,setScreen]=useState("home"),[recordTab,setRecordTab]=useState("Overview");
+  const [screen,setScreen]=useState(()=>launchView(loaded.game,isFinished(loaded.game),{getItem:key=>localStorage.getItem(key)})),[recordTab,setRecordTab]=useState("Overview");
+  useEffect(()=>{try{localStorage.setItem(LAST_VIEW_KEY,screen);}catch{}},[screen]);
   const [gameState,setGameState]=useState(loaded.game);
   const gameRef=useRef(loaded.game);
   const [record,setRecord]=useState(loaded.record),recordRef=useRef(loaded.record);
@@ -1407,7 +1390,8 @@ export default function TheDeuceApp(){
     const next=applyGameAction(current,action);if(next!==current)saveAndSet(next);
   };
   const handleEditSave=(roundNumber,bids,tricks)=>{handleAction({type:"editRound",roundNumber,bids,tricks});setEditingRound(null);};
-  const openRecord=(tab="Overview")=>{setRecordTab(tab);setScreen("record");};
+  const openRecord=(tab="Overview")=>{setRecordTab(tab);setScreen(tab==="Players"?"players":"record");};
+  const navigate=next=>{if(next===screen)return; if(next==="record")openRecord();else if(next==="players")openRecord("Players");else setScreen(next);};
   const exportBackup=()=>{
     let payload;
     if(recordBlocked){payload={format:"the-deuce-raw-recovery",record:localStorage.getItem(RECORD_KEY),active:localStorage.getItem(SAVE_KEY)};}
@@ -1436,22 +1420,28 @@ export default function TheDeuceApp(){
   };
   const finished=isFinished(gameState),showTrumpPicker=needsTrump(gameState);
   const dealer=gameState?getDealerForRound(gameState.seatOrder,gameState.players,gameState.initialSeatIdx,gameState.currentRound):null;
+  const showTabs=["home","record","players","guide","settings"].includes(screen);
+  const normalView=screen==="game"?(showHistory?"history":showTrumpPicker?"trump":"game"):screen;
   return <>
     <FontLoader/>
     <div className={"app-shell"+(prefs.reducedMotion?" reduce-motion":"")+(prefs.largeReference?" large-reference":"")} style={{background:DS.color.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:DS.font.sans,maxWidth:480,margin:"0 auto",paddingTop:"env(safe-area-inset-top, 0px)",paddingBottom:"env(safe-area-inset-bottom, 0px)",paddingLeft:"env(safe-area-inset-left, 0px)",paddingRight:"env(safe-area-inset-right, 0px)"}}>
       {storageError&&<div role="alert" className="record-error">{storageError}</div>}
-      {recordError&&screen!=="record"&&<div role="alert" className="record-error">{recordError}</div>}
-      {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} hasSaved={!!gameState} finished={finished} pwa={pwa} canUpdate={!storageError&&!recordError} onRecord={()=>openRecord()} onPlayers={()=>openRecord("Players")} onRules={()=>openGuide("full")} onSettings={()=>setScreen("settings")}/>}
+      {recordError&&screen!=="record"&&screen!=="players"&&<div role="alert" className="record-error">{recordError}</div>}
+      <div className="app-page" key={normalView}>
+      {screen==="home"&&<HomeScreen onNewGame={()=>setScreen("setup")} onContinue={()=>setScreen(finished?"summary":"game")} game={gameState} finished={finished} pwa={pwa} canUpdate={!storageError&&!recordError} record={record}/>}
       {screen==="setup"&&<SetupScreen onStart={requestStart} onBack={()=>setScreen("home")} profiles={record.profiles}/>}
       {screen==="game"&&gameState&&!showHistory&&!showTrumpPicker&&<GameScreen gameState={gameState} onAction={handleAction} onShowHistory={()=>setShowHistory(true)} onAbandon={()=>setScreen("home")} onRules={()=>openGuide("quick")}/>}
-      {screen==="game"&&gameState&&showTrumpPicker&&<TrumpSelector dealerName={dealer?.name||"Dealer"} onSelect={suit=>handleAction({type:"setTrump",suit})} onRules={()=>openGuide("quick")}/>}
+      {screen==="game"&&gameState&&showTrumpPicker&&<TrumpSelector dealerName={dealer?.name||"Dealer"} onSelect={suit=>handleAction({type:"setTrump",suit})} onRules={()=>openGuide("quick")} onExit={()=>setScreen("home")}/>}
       {screen==="game"&&gameState&&showHistory&&!showTrumpPicker&&<HistoryScreen gameState={gameState} onClose={()=>setShowHistory(false)} onEdit={n=>{setEditingRound(n);setShowHistory(false);}}/>}
       {screen==="summary"&&gameState&&<SummaryScreen gameState={gameState} onPlayAgain={()=>startGame(initGame(gameState.players,gameState.teams,gameState.seatOrder,gameState.initialSeatIdx,gameState.config))} onNewTeams={()=>setScreen("setup")} onHome={()=>setScreen("home")} record={record} onRecord={()=>openRecord("Games")}/>}
-      {screen==="record"&&<RecordScreen record={record} initialTab={recordTab} onBack={()=>setScreen("home")} onRename={(id,name)=>persistRecord(renameProfile(recordRef.current,id,name))} onAdd={name=>persistRecord(addProfile(recordRef.current,name))} onExport={exportBackup} onRestore={restoreBackup} hasActive={!!gameState} error={recordError} blocked={recordBlocked}/>}
-      {screen==="settings"&&<SettingsScreen prefs={prefs} onPrefs={changePrefs} onBack={()=>setScreen("home")} onBackup={()=>openRecord("Backup")} pwa={pwa} canUpdate={!storageError&&!recordError} gameCount={record.games.length} profileCount={record.profiles.length}/>}
+      {(screen==="record"||screen==="players")&&<RecordScreen key={recordTab} record={record} initialTab={recordTab} playersOnly={screen==="players"} onRename={(id,name)=>persistRecord(renameProfile(recordRef.current,id,name))} onAdd={name=>persistRecord(addProfile(recordRef.current,name))} onExport={exportBackup} onRestore={restoreBackup} hasActive={!!gameState} error={recordError} blocked={recordBlocked}/>}
+      {screen==="settings"&&<SettingsScreen prefs={prefs} onPrefs={changePrefs} onBackup={()=>openRecord("Backup")} pwa={pwa} canUpdate={!storageError&&!recordError} gameCount={record.games.length} profileCount={record.profiles.length}/>}
+      {screen==="guide"&&<GuideScreen onStart={()=>setScreen("setup")} scoreFn={calcRoundScore} game={null} suits={SUITS} Sigil={Sigil}/>}
+      </div>
+      {showTabs&&<BottomNav screen={screen} onNavigate={navigate} disabled={pwa.updating}/>}
       <dialog ref={guideDialog} className="guide-dialog" onCancel={e=>{e.preventDefault();closeGuide();}} aria-label={guideMode==="quick"?"Quick rules reference":"The Deuce rulebook"}>
         {guideMode==="quick"&&<section className="app-panel guide-shell"><header className="guide-header"><div><small>During gameplay</small><h1>QUICK REFERENCE</h1></div><button type="button" className="guide-action" onClick={closeGuide}>Close</button></header><div className="app-scroll guide-body"><QuickReference scoreFn={calcRoundScore} game={gameState} onFull={()=>setGuideMode("full")}/></div></section>}
-        {guideMode==="full"&&<GuideScreen onBack={closeGuide} onStart={()=>{closeGuide();if(screen==="home"||screen==="settings")setScreen("setup");}} scoreFn={calcRoundScore} game={screen==="game"?gameState:null} suits={SUITS} Sigil={Sigil}/>}
+        {guideMode==="full"&&<GuideScreen onBack={closeGuide} startLabel="Return to game" onStart={closeGuide} scoreFn={calcRoundScore} game={screen==="game"?gameState:null} suits={SUITS} Sigil={Sigil}/>}
       </dialog>
       <EditSheet visible={editingRound!==null} roundNumber={editingRound} gameState={gameState} onSave={handleEditSave} onClose={()=>setEditingRound(null)}/>
       <Sheet visible={!!pendingGame} onClose={()=>setPendingGame(null)} title="Replace Saved Game?">
